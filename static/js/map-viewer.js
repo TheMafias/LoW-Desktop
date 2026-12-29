@@ -83,6 +83,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.save();
     ctx.fillStyle=sound?"#275e79":"#244f68";ctx.fillRect(0,0,canvas.width,canvas.height);
     for (const s of ocean.values()){
+      if(offscreen(s.polygon,()=>[s.polygon,...s.extra_polygons||[]].flat(),4)) continue;
       ctx.beginPath();
       for(const polygon of [s.polygon,...s.extra_polygons||[]]){
         polygon.forEach((v,i)=>{const p=worldToScreen(v);if(i)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y);});
@@ -163,7 +164,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  // Everything in one frame shares the same rectangle.
+  let frameRect = null;
   function computeImageRect() {
+    if (frameRect) return frameRect;
     const imgRatio = state.aspect || (state.image.loaded ? state.image.object.naturalWidth / state.image.object.naturalHeight : 1);
 
     const width = Math.min(canvas.width, Math.max(1, canvas.height - 56) * imgRatio) / (ocean.size && !sound ? 1.25 : 1);
@@ -586,6 +590,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     ctx.save();
     ctx.translate(x, y);
+    scale = textSize(13*scale)/13;  // The initial below is 13 pixels tall.
     ctx.scale(scale,scale);
     ctx.lineJoin = "round";
     ctx.lineWidth = 3;
@@ -600,13 +605,9 @@ document.addEventListener("DOMContentLoaded", () => {
       ctx.restore();
     } else {
       const initial = data.house[0].toUpperCase();
-      ctx.font = "bold 13px Georgia";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.lineWidth = 2;
-      ctx.strokeText(initial,0,0);
-      ctx.fillStyle = "#fff7dd";
-      ctx.fillText(initial,0,0);
+      outlinedText(initial, 0, 0, 13, "#19232c", 2, "#fff7dd", 100);
     }
     ctx.strokeStyle = "#ffebbb";
     ctx.lineWidth = 1;
@@ -677,6 +678,10 @@ document.addEventListener("DOMContentLoaded", () => {
   // can change without replanting trees or rearranging a settlement's fields.
   const landscapes = new Map();
   let landscapePixels = 0;
+  // Paint new tiles over several frames so zooming never waits for all of them.
+  // Meanwhile, show the same artwork at the other resolution.
+  const ART_MS = 6, ART_PIXELS = 1500000, ART_CACHE = 24000000, ART_LIMIT = 48000000;
+  let frame = 0, artMs = 0, artPixels = 0, artPending = false;
   function terrainArt(province, kind, layout, scale) {
     const {pts,x,y,roads,width}=layout;
     // Keep overview tiles small enough to hold a whole viewport in cache.
@@ -688,6 +693,7 @@ document.addEventListener("DOMContentLoaded", () => {
       landscapes.delete(key);
       if (cached.layout === layout && cached.kind === kind) {
         landscapes.set(key, cached);
+        cached.frame = frame;
         return cached;
       }
       landscapePixels -= cached.pixels;
@@ -696,9 +702,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const image = document.createElement("canvas");
     const w = Math.ceil(bounds.maxX-bounds.minX), h = Math.ceil(bounds.maxY-bounds.minY);
     if (w*h > 4000000 || !w || !h) return null;
+    if (artMs > ART_MS || artPixels > ART_PIXELS || landscapePixels > ART_LIMIT) {
+      artPending ||= landscapePixels <= ART_LIMIT;
+      const spare = landscapes.get(overview ? province : layout);
+      if (spare?.layout !== layout || spare.kind !== kind) return null;
+      spare.frame = frame;
+      return spare;
+    }
+    const began = performance.now();
     image.width = overview ? Math.ceil(w*.4) : w;
     image.height = overview ? Math.ceil(h*.4) : h;
-    const tile = {image, kind, layout, w,h,pixels:image.width*image.height, dx:bounds.minX-x, dy:bounds.minY-y};
+    const tile = {image, kind, layout, frame, w,h,pixels:image.width*image.height, dx:bounds.minX-x, dy:bounds.minY-y};
     const ctx = image.getContext("2d");
     const paths = new Path2D();
     paths.addPath(roads,new DOMMatrix().translate(-bounds.minX,-bounds.minY));
@@ -769,12 +783,92 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.stroke(paths);
     landscapePixels+=tile.pixels;
     landscapes.set(key,tile);
-    while (landscapePixels>10000000) {
-      const oldest=landscapes.keys().next().value;
-      landscapePixels-=landscapes.get(oldest).pixels;
-      landscapes.delete(oldest);
-    }
+    artPixels+=tile.pixels;
+    artMs+=performance.now()-began;
     return tile;
+  }
+
+  // Run after a frame: dropping a tile that is still on screen would repaint it
+  // on every following frame.
+  function trimLandscapes() {
+    for (const [key,tile] of landscapes) {
+      if (landscapePixels<=ART_CACHE) break;
+      if (tile.frame===frame) continue;
+      landscapePixels-=tile.pixels;
+      landscapes.delete(key);
+    }
+  }
+
+  // Shapes never move after loading, so remember their bounds in map units.
+  const shapeBounds = new WeakMap();
+  function offscreen(owner, points, margin) {
+    let box = shapeBounds.get(owner);
+    if (!box) shapeBounds.set(owner, box = polygonScreenBounds(points()));
+    const a=worldToScreen({x:box.minX,y:box.minY}), b=worldToScreen({x:box.maxX,y:box.maxY});
+    return b.x<-margin || b.y<-margin || a.x>canvas.width+margin || a.y>canvas.height+margin;
+  }
+  const edgeOffscreen = (edge, margin) => offscreen(edge,
+    () => edge.vertexIds.map(id=>state.vertices.get(id)).filter(Boolean), margin);
+
+  // Browsers rebuild every letter for each new text size. Zooming passes through
+  // endless fractional sizes, so snap to a few and let the letters be reused.
+  const TEXT_STEP = .5;
+  const textSize = size => Math.max(8, Math.floor(size/TEXT_STEP)*TEXT_STEP);
+
+  // While the wheel is moving, scale stored pictures of the text instead. The
+  // last frame draws real text again, so a resting map is always sharp.
+  const textPictures = new Map();
+  let zooming = false, zoomTimer = null;
+  function zoomStarted() {
+    zooming = true;
+    clearTimeout(zoomTimer);
+    zoomTimer = setTimeout(() => { zooming = false; scheduleDraw(); }, 150);
+  }
+  function outlinedText(text, x, y, size, outline, outlineWidth, color, maxWidth) {
+    if (!zooming) {
+      ctx.font = "bold " + size + "px Georgia";
+      ctx.lineWidth = outlineWidth;
+      ctx.strokeStyle = outline;
+      ctx.strokeText(text, x, y, maxWidth);
+      ctx.fillStyle = color;
+      ctx.fillText(text, x, y, maxWidth);
+      return;
+    }
+    const stored = [8,11,15,21].find(n => n >= size) || 28;
+    const key = [text,stored,outline,color].join("|");
+    let image = textPictures.get(key);
+    if (!image) {
+      image = document.createElement("canvas");
+      image.width = Math.ceil(labelWidth(text,stored))+8;
+      image.height = Math.ceil(stored*1.6)+8;
+      const pen = image.getContext("2d");
+      pen.font = "bold " + stored + "px Georgia";
+      pen.textAlign = "center";
+      pen.textBaseline = "middle";
+      pen.lineJoin = "round";
+      pen.lineWidth = outlineWidth;
+      pen.strokeStyle = outline;
+      pen.strokeText(text, image.width/2, image.height/2);
+      pen.fillStyle = color;
+      pen.fillText(text, image.width/2, image.height/2);
+      textPictures.set(key, image);
+    }
+    const scale = size/stored, squeeze = Math.min(1, maxWidth/labelWidth(text,size));
+    const w = image.width*scale*squeeze, h = image.height*scale;
+    ctx.drawImage(image, x-w/2, y-h/2, w, h);
+  }
+
+  // Width grows in proportion to the font size, so measure each label once.
+  const labelWidths = new Map();
+  function labelWidth(label, fontSize) {
+    let width = labelWidths.get(label);
+    if (width === undefined) {
+      ctx.save();
+      ctx.font = "bold 100px Georgia";
+      labelWidths.set(label, width = ctx.measureText(label).width/100);
+      ctx.restore();
+    }
+    return width*fontSize;
   }
 
   function drawShallows() {
@@ -784,7 +878,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const scale=clamp(zoom/7700,.18,1.2);
     ctx.lineJoin="round";
     const shore=new Path2D();
-    for(const edge of state.edges.values()) if(edge.shore) {
+    for(const edge of state.edges.values()) if(edge.shore && !edgeOffscreen(edge,30)) {
       edge.vertexIds.forEach((id,i)=>{
         const p=worldToScreen(state.vertices.get(id));
         if (i) shore.lineTo(p.x,p.y); else shore.moveTo(p.x,p.y);
@@ -1017,8 +1111,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const safeWidth = inset ? Math.min(maxWidth * 0.9, inset * 2 * 0.9) : maxWidth * 0.9;
       const safeHeight = inset ? Math.min(maxHeight * 0.6, inset * 1.6) : maxHeight * 0.6;
       let fontSize = clamp(safeHeight || 0, 8, 21);
-      ctx.font = "bold " + fontSize + "px Georgia";
-      fontSize = clamp(fontSize * safeWidth / (ctx.measureText(label).width || 1), 8, fontSize);
+      fontSize = textSize(clamp(fontSize * safeWidth / (labelWidth(label,fontSize) || 1), 8, fontSize));
       ctx.font = "bold " + fontSize + "px Georgia";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -1043,7 +1136,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!data.is_sea && (data.dirt_road || state.mode==="terrain" || state.mode==="political")) {
         drawLandscape(province,data,pts,townX,c.y-fontSize/2-3-12*townScale,inset);
         if (sound && (state.mode==="terrain" || state.mode==="political")) {
-          const w=Math.min(safeWidth,ctx.measureText(label).width)+14;
+          const w=Math.min(safeWidth,labelWidth(label,fontSize))+14;
           ctx.save();
           ctx.fillStyle=state.mode==="terrain"?"#ffefcaed":"#ffefd4dc";
           ctx.beginPath();
@@ -1052,10 +1145,8 @@ document.addEventListener("DOMContentLoaded", () => {
           ctx.restore();
         }
       }
-      if (sound) ctx.strokeStyle="#fff4da";
-      ctx.strokeText(label, c.x, c.y, sound ? Math.max(36,safeWidth) : 10000);
-      ctx.fillStyle = "#292321";
-      ctx.fillText(label, c.x, c.y, sound ? Math.max(36,safeWidth) : 10000);
+      outlinedText(label, c.x, c.y, fontSize, sound ? "#fff4da" : "#fff2ceaa", 3, "#292321",
+                   sound ? Math.max(36,safeWidth) : 10000);
       province.marchOffset = Math.min(inset * .68, 17 + Math.max(0,townScale)*27);
       if (showTown) {
         drawTown(townX, c.y-fontSize/2-3-12*townScale, data.housing_tier, townScale, data.royal_seat, data.walls);
@@ -1125,6 +1216,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.strokeStyle = "#473428";
     ctx.lineWidth = 1.25;
     for (const edge of state.edges.values()) {
+      if (edgeOffscreen(edge,16)) continue;
       const verts = edge.vertexIds.map((id) => state.vertices.get(id)).filter(Boolean);
       if (verts.length < 2) continue;
       if (sound) {
@@ -1516,8 +1608,30 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.restore();
   }
 
+  // Wheels and mice report faster than the screen refreshes. Draw once per frame.
+  let scheduled = 0;
+  function scheduleDraw() {
+    scheduled ||= requestAnimationFrame(draw);
+  }
+
   function draw() {
+    cancelAnimationFrame(scheduled);
+    scheduled = 0;
     resizeCanvasIfNeeded();
+    frame++;
+    artMs = artPixels = 0;
+    artPending = false;
+    frameRect = computeImageRect();
+    try {
+      drawFrame();
+    } finally {
+      frameRect = null;
+    }
+    trimLandscapes();
+    if (artPending) scheduleDraw();
+  }
+
+  function drawFrame() {
     ctx.clearRect(0,0,canvas.width,canvas.height);
     if (ocean.size) drawOcean(); else drawBackground();
     const seats = [];
@@ -1602,19 +1716,20 @@ document.addEventListener("DOMContentLoaded", () => {
     const preWorld = screenToWorld(focusPx);
     const newScale = clamp(state.view.scale * factor, sound ? 1 : .4, sound ? 12 : 6);
     state.view.scale = newScale;
+    zoomStarted();
     state.view.offset.x = focusPx.x - rect.offsetX - preWorld.x * rect.width * state.view.scale;
     state.view.offset.y = focusPx.y - rect.offsetY - preWorld.y * rect.height * state.view.scale;
     if (sound) {
       state.view.offset.x = clamp(state.view.offset.x,rect.width*(1-newScale),0);
       state.view.offset.y = clamp(state.view.offset.y,rect.height*(1-newScale),0);
     }
-    draw();
+    scheduleDraw();
   }
 
   function panBy(dx, dy) {
     state.view.offset.x += dx;
     state.view.offset.y += dy;
-    draw();
+    scheduleDraw();
   }
 
   function renderHover() {
@@ -1766,7 +1881,7 @@ document.addEventListener("DOMContentLoaded", () => {
       hoverProvinceId = nextId;
       tooltip.hidden = true;
       clearTimeout(hoverTimer);
-      draw();
+      scheduleDraw();
       if (nextId) hoverTimer = setTimeout(renderHover, 270);
     }
     if (!tooltip.hidden) positionTooltip(evt);
