@@ -80,6 +80,16 @@ def path(places,graph,sea,start,end,sender,wars,rules,risk_for=None,military=Fal
     queue=[(0,[start],0)]
     best={start:(0,[start])}
     seen=set()
+    entry={}  # What entering each town costs, or None where the sender may not pass.
+    def toll(nxt):
+        p=places.get(nxt)
+        if not p or sea.get(nxt) or (p.get("siege") and not (military and nxt==end)):
+            return None
+        owner=p.get("house")
+        if owner in enemies or (nxt!=end and (owner in blocked or not permits(p,sender,"transit"))):
+            return None
+        return travel.cost(p)+4*bool(p.get("occupation"))+sum(
+            3 for g in p.get("foreign_units",()) if g["owner_house"] in enemies)
     while queue:
         _,route,score=heappop(queue)
         pid=route[-1]
@@ -89,17 +99,13 @@ def path(places,graph,sea,start,end,sender,wars,rules,risk_for=None,military=Fal
         if pid==end:
             return route
         for nxt in graph.get(pid,()):
-            p=places.get(nxt)
-            if not p or nxt in seen or sea.get(nxt) or (p.get("siege") and not (military and nxt==end)):
+            if nxt in seen:
                 continue
-            owner=p.get("house")
-            if owner in wars.get(sender,()):
+            if nxt not in entry:
+                entry[nxt]=toll(nxt)
+            if entry[nxt] is None:
                 continue
-            if nxt!=end and (owner in blocked or not permits(p,sender,"transit")):
-                continue
-            risk=4*bool(p.get("occupation"))+sum(3 for g in p.get("foreign_units",[])
-                                                if g["owner_house"] in wars.get(sender,()))
-            cost=score+travel.cost(places[nxt])+risk+(risk_for(pid,nxt) if risk_for else 0)
+            cost=score+entry[nxt]+(risk_for(pid,nxt) if risk_for else 0)
             candidate=(cost,route+[nxt])
             if nxt not in best or candidate<best[nxt]:
                 best[nxt]=candidate
