@@ -1,0 +1,7 @@
+<section data-section="Wars" data-count="{{ active_wars|length }}">
+
+<h2>Your wars <em>{{ active_wars|length }} active</em></h2>
+{% for h in houses if h.front is defined %}
+{% with docked=true, first_front=loop.first %}{% include 'house_front.html' %}{% endwith %}
+{% else %}<p>Your house is at peace.</p>{% endfor %}
+</section>

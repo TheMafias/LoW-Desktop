@@ -1,0 +1,82 @@
+{% from 'deal_macros.html' import offer_card, exchange, invitation, payment_row with context %}
+{% if offers %}<script type="application/json" id="local-trade-stocks">{{ trade_reserves|tojson }}</script>{% endif %}
+{% for t in offers %}
+{% set selling=index[t.origin].owned %}
+{% set partner=t.receiver if selling else t.sender %}
+{% set home=index[t.origin if selling else t.destination] %}
+{% set foreign=index[t.destination if selling else t.origin] %}
+{% set counter=t.counter or {} %}
+{% set chosen=index.get(counter.town,home) %}
+{% set editable=not t.amends and not t.aid %}
+{% set initial=counter.payments or t.opening or (trade_terms.payments(t) if t.renewal or not selling else {}) %}
+{% if inline_offers %}<details class="bargain house-bid" data-bid="{{ t._id }}"><summary>{{ "Counteroffer" if t.counter else "Renewal" if t.renewal else "Revised terms" if t.amends else "Trade offer" }} · {{ t.amount }} {{ t.resource }} · {{ 'Weekly' if t.weekly else 'Once' }}<small>Reply by {{ day_label(t.expires) }}</small></summary>
+{% else %}<dialog class="muster bargain" data-negotiation="{{ t._id }}" aria-labelledby="invite-{{ t._id }}">
+<div class="pair"><strong id="invite-{{ t._id }}">House {{ partner }} {{ invitation(t) }}</strong><button type="button" data-dismiss aria-label="Close trade window">×</button></div>
+<small>{{ "Sell to " if selling else "Buy from " }}{{ partner }} · {{ 'Weekly' if t.weekly else 'One-time' }} · Reply by {{ day_label(t.expires) }}</small>
+{% endif %}
+<form method="post" action="/api/trade/offers/{{ t._id }}" {% if editable %}data-counter{% endif %}>
+{% if t.opening and not counter %}<div class="trade-opening">{{ partner }} offers {{ exchange(t.opening) if selling else t.amount|string ~ ' ' ~ t.resource }} for {{ t.amount|string ~ ' ' ~ t.resource if selling else exchange(t.opening) }}{{ ' per shipment' if t.weekly }}.</div>{% endif %}
+<div class="trade-workspace">
+<div class="trade-context">
+{% if t.market and not t.aid %}
+<div class="trade-outlook">{% for heading,rows in [("Available to trade",t.market.available),("Seeking resources",t.market.seeking)] %}
+<div><strong>{{ heading }}</strong>{% for g,label in rows.items() %}<small>{{ g }} · {{ label }}</small>{% else %}<small>None currently</small>{% endfor %}</div>
+{% endfor %}</div>
+
+{% endif %}
+<div class="trade-impact" aria-live="polite" data-impact
+     data-terms='{{ dict(t.preview, town=home.id, selling=selling, resource=t.resource, amount=t.amount,
+         weekly=t.weekly|default(false), release=t.release_trade|default(false), payments=trade_terms.payments(t),
+         mounts=units_per_mount, gold=trade_gold_rate, treasury=treasury)|tojson }}'></div>
+</div>
+<div class="trade-local">
+<div class="treaty-party"><div><strong>House {{ home.house }}</strong>
+{% if editable %}<select aria-label="Your town" name="town">{% for p in owned if p.house==home.house and not p.is_sea and (not t.request_id or p.id==home.id) %}<option value="{{ p.id }}" {{ 'selected' if p.id==chosen.id }}>{{ p.name }}</option>{% endfor %}</select>{% else %}<small>{{ home.name }}</small>{% endif %}</div>{{ crest(merchants[home.house]) }}</div>
+<div class="treaty-stock">
+<h2>Local reserves <em>Stock · weekly</em></h2>
+{% for g in resources %}<div class="treaty-good" data-stock-good="{{ g }}">{{ icon(g) }}<span>{{ g }}</span><b>{{ number(chosen.stockpiles.get(g,0)) }}</b><i>{{ '%+d'|format(chosen.net.get(g,0)) }}</i></div>{% endfor %}
+<div class="treaty-good">{{ icon('Gold') }}<span>House gold</span><b>{{ number(merchants[home.house].treasury) }}</b></div>
+</div>
+</div>
+<div class="trade-proposal">
+<div class="treaty-party">{{ crest(merchants[partner]) }}<div><strong>House {{ partner }}</strong><small>{{ foreign.name }} · {{ 'Receiving' if selling else 'Sending' }}</small></div></div>
+<div class="treaty-bid">
+{% if not editable %}<h2>{{ icon(t.resource) }} {{ t.amount }} {{ t.resource }}{{ ' per shipment' if t.weekly }}</h2>{% endif %}
+{% if t.renewal or t.amends %}
+<small>Current · {{ t.previous_amount or t.amount }} {{ t.resource }} for {{ exchange(t.previous) }} each week</small>
+{% if t.renewal %}<small class="gain">{{ 'Shipments paused' if today>=t.begins else 'New term starts ' ~ day_label(t.begins) }} · No penalty for declining</small>{% else %}
+{% if t.emergency_reason %}<small class="loss">Projected shortage · {{ t.emergency_reason }}</small>{% endif %}
+{% if t.release_trade %}<small>Both houses can end this deal without penalty. Declining keeps the existing terms.</small>
+{% else %}<strong>Proposed · {{ t.amount }} {{ t.resource }} for {{ exchange(t.payments) }}</strong><small>{{ index[t.origin].name }} → {{ index[t.destination].name }} · Applies from next shipment. End date stays {{ day_label(trade_terms.expiry(t)) }}.</small>{% endif %}{% endif %}
+{% endif %}
+{% if t.aid %}<label>{{ t.resource }} to send<input type="number" name="partial" min="1" max="{{ t.amount }}" value="{{ t.amount }}"></label><small>No gold changes hands. Delivery earns 10 allegiance during starvation or 4 otherwise, with an eight-week cooldown per reward. Refusal may cause resentment.</small>{% endif %}
+{% if editable %}
+<input type="hidden" name="custom" value="1">
+{% if counter %}<div class="trade-reply"><b>Counteroffer from {{ partner }}</b>
+<div>{{ counter.amount }} {{ t.resource }} for {{ exchange(counter.payments) }}{% if t.weekly %} per week for {{ counter.duration }} weeks{% endif %}</div>
+<small>{{ counter.reply or 'Accept these terms or suggest a change.' }}</small></div>{% endif %}
+<h2>You {{ 'send' if selling else 'receive' }}{{ ' each shipment' if t.weekly }}</h2>
+<label class="treaty-amount"><span>{{ icon(t.resource) }} {{ t.resource }}</span><input name="send_amount" type="number" min="1" max="{{ t.amount }}" value="{{ counter.amount or t.amount }}" required></label>
+<h2>You {{ 'receive' if selling else 'pay' }}{{ ' each shipment' if t.weekly }}</h2>
+<div data-payments>{% for g,n in initial.items() %}{{ payment_row(g,n) }}{% endfor %}</div>
+<label><select data-add-payment aria-label="Add payment"><option value="">+ Add gold or goods</option>
+{% for g in ['Gold']+resources|list if g!=t.resource %}<option value="{{ g }}" {{ 'disabled' if g in initial }}>{{ g }}</option>{% endfor %}
+</select></label>
+<template data-payment-row>{{ payment_row() }}</template>
+{% endif %}
+</div>
+<div class="trade-confirm">
+{% if editable %}<small data-verdict role="status"></small>{% endif %}
+<div class="inline trade-actions"><button class="primary" name="decision" value="{{ 'suggest' if editable else 'accept' }}" {% if editable %}disabled{% endif %}>{{ 'Send aid' if t.aid else 'End by consent' if t.release_trade else 'Accept new terms' if t.amends else 'Accept counteroffer' if counter else 'Suggest deal' }}</button>
+{% if editable and t.weekly and not t.renewal and foreign.port and merchant_fleets %}
+<label>Transport assignment<select name="merchant_fleet"><option value="">Standard trade</option>{% for f in merchant_fleets if f.owner==home.house and not f.voyage %}<option value="{{ f._id }}">{{ f.name }} · {{ index[f.home].name }} · {{ f.capacity }} cargo (per voyage)</option>{% endfor %}</select></label>
+<small>Choosing a fleet uses its home port and the full quantities per voyage, without weekly accumulation.</small>
+{% endif %}
+{% if editable and t.weekly %}<label>Weeks<input type="number" name="duration" {{ "readonly" if t.request_id }} step="1" min="10" max="52" required value="{{ counter.duration or t.duration or 10 }}"></label>{% endif %}
+<button name="decision" value="decline" formnovalidate>{{ 'Keep current terms' if t.amends else 'Decline renewal' if t.renewal else 'Decline' }}</button></div>
+{% if editable and t.weekly %}<small>10–52 weeks · Ending early costs 15 opinion.</small>{% endif %}
+</div>
+</div>
+</div>
+</form>{% if inline_offers %}</details>{% else %}</dialog>{% endif %}
+{% endfor %}

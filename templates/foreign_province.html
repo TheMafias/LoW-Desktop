@@ -1,0 +1,88 @@
+{% set h=houses|selectattr('name','equalto',p.house)|first %}
+{% set info=p.politics %}
+{% set stance={'ally':'Friendly access','enemy':'At war','neutral':'Neutral'}.get(info.stance,'Independent') %}
+{% set towns=provinces|rejectattr('is_sea')|selectattr('house','equalto',p.house)|sort(attribute='name')|list %}
+<div class="place foreign-place">
+  <div class="banner-title">{{ crest(h) }}<div><small>{{ 'Royal seat' if p.royal_seat else 'Warden seat' if p.warden_seat else 'House seat' if p.capital else 'Settlement' }}</small><strong>{{ p.name }}</strong></div></div>
+  <div class="pair"><b>{{ 'House ' ~ h.name if h else 'Unclaimed' }}</b><span class="tie-{{ info.stance }}">{{ stance }}</span></div>
+  <small title="Entering {{ p.terrain }} costs {{ p.entry_cost }} movement points · {{ p.entry_cost }} weeks at speed 1">{{ [info.region,p.terrain,'Port' if p.port else 'Coast' if p.coastal else '']|select|join(' · ') }} {% include "town_weather.html" %}</small>
+  {% include "terrain_facts.html" %}
+</div>
+{% if h %}<button class="primary foreign-open" data-open-house>{{ icon('diplomacy') }} Diplomatic relations <span>›</span></button>{% endif %}
+<div class="stats foreign-facts">
+  <span>Population <b>{{ number(p.population) }}</b></span>
+  <span>Prosperity <b>{{ (p.prosperity or 0)|round(1) }}</b></span>
+  <span>Stability <b>{{ (p.stability or 0)|round(1) }}</b></span>
+  <span>Housing <b>Tier {{ p.housing_tier }}</b></span>
+  <span>Specialization <b>{{ p.specialization or 'None' }}</b></span>
+  <span>Soldiers present <b>{{ number(p.present) if p.id in visible else 'Unknown' }}</b></span>
+  <span>Walls <b>{{ 'Tier ' ~ p.walls if p.walls else 'None' }}</b></span>
+</div>
+{% if h %}
+<dialog id="house-profile" data-profile-id="{{ h.id }}" aria-labelledby="foreign-name">
+  <header>
+    <div class="insignia">{{ crest(h) }}<strong id="foreign-name">House {{ h.name }}</strong></div>
+    <div class="house-intro">
+      <div class="pair"><small>{{ 'Royal family' if info.royal else info.rank or 'Noble house' }}{% if info.region %} · {{ info.region }}{% endif %}</small><b class="tie-{{ info.stance }}">{{ stance }}</b></div>
+      <strong>{{ 'King ' if info.royal }}{{ info.ruler or 'No ruler' }}</strong>
+      <div class="house-line">Seat <b>{{ info.seat or 'None' }}</b> &nbsp;·&nbsp; Heir <b>{{ info.heir or 'Undecided' }}</b></div>
+      <div class="house-line">{{ towns|length }} settlement{{ 's' if towns|length != 1 }}{% if player %} &nbsp;·&nbsp; Opinion of {{ player.name }} <b class="{{ 'gain' if h.opinion>0 else 'loss' if h.opinion<0 }}">{{ '%+d'|format(h.opinion) }}</b>{% endif %}</div>
+    </div>
+    <button data-profile-close aria-label="Close house information">×</button>
+  </header>
+  <nav aria-label="House information">
+    {% for label,symbol in [('Economy','economy'),('Military','military'),('Politics','diplomacy')] %}
+    <button data-profile-tab="{{ label }}" aria-pressed="{{ 'true' if loop.first else 'false' }}" aria-controls="profile-{{ label }}">{{ icon(symbol) }}{{ label }}</button>
+    {% endfor %}
+  </nav>
+  <div class="house-pages">
+    <section id="profile-Economy">
+      <div class="house-metrics">
+        <div>Population<b>{{ number(towns|sum(attribute='population')) }}</b></div>
+        <div>Workers<b>{{ number(towns|sum(attribute='workers')) }}</b></div>
+        <div>Ports<b>{{ towns|selectattr('port')|list|length }}</b></div>
+      </div>
+
+      {% if player %}{% with house_tab='Economy' %}{% include 'profile_actions.html' %}{% endwith %}{% endif %}
+      <div class="house-grid"><small>Settlement</small><small>Population</small><small>Prosperity</small><small>Stability</small></div>
+      {% for t in towns %}
+      <button class="house-grid {{ 'visiting' if t.id==p.id }}" data-profile-town="{{ t.id }}">
+        <span>{{ t.name }}{{ ' · Seat' if t.capital }}<small>{{ t.specialization or t.terrain or 'General' }}{{ ' · Port' if t.port }}</small></span>
+        <span>{{ number(t.population) }}</span><span>{{ (t.prosperity or 0)|round(1) }}</span><span>{{ (t.stability or 0)|round(1) }}</span>
+      </button>
+      {% endfor %}
+    </section>
+    <section id="profile-Military" hidden>
+      <div class="house-metrics">
+        <div>Soldiers<b>{{ number(info.unit_count) }}</b></div><div>Military strength<b>{{ number(info.military_strength) }}</b></div><div>Enemies<b>{{ info.military_enemies|length }}</b></div>
+      </div>
+
+      {% if player %}{% with house_tab='Military' %}{% include 'profile_actions.html' %}{% endwith %}{% endif %}
+      <div class="house-grid"><small>Settlement</small><small>House troops</small><small>Walls</small><small>Status</small></div>
+      {% for t in towns %}
+      <button class="house-grid {{ 'visiting' if t.id==p.id }}" data-profile-town="{{ t.id }}">
+        <span>{{ t.name }}</span><span>{{ number(t.soldiers) if t.id in visible else 'Unknown' }}</span><span>{{ 'Tier ' ~ t.walls if t.walls else 'None' }}</span>
+        <span class="{{ 'loss' if t.siege or t.occupation }}">{{ 'Besieged' if t.siege else 'Occupied' if t.occupation else 'Held' }}</span>
+      </button>
+      {% endfor %}
+      <div class="house-fact">Fighting alongside<b>{{ info.military_allies|join(', ') or 'None' }}</b></div>
+      <div class="house-fact">At war with<b>{{ info.military_enemies|join(', ') or 'None' }}</b></div>
+    </section>
+    <section id="profile-Politics" hidden>
+      {% if player %}{% with house_tab='Politics' %}{% include 'profile_actions.html' %}{% endwith %}{% endif %}
+
+      <div class="house-fact">Overlord<b>{{ 'House ' ~ info.liege if info.liege else 'None' }}</b></div>
+      {% if info.allegiance is number %}<div class="house-fact">Crown allegiance<b>{{ info.allegiance }} / 100</b></div>{% endif %}
+      {% if info.warden_allegiance is number %}<div class="house-fact">Warden allegiance<b>{{ info.warden_allegiance }} / 100</b></div>{% endif %}
+      <div class="house-fact">Ruler traits<b>{{ info.personality or 'Unknown' }}</b></div>
+      <div class="house-fact">Activity<b>{{ info.activity or 'Unknown' }}</b></div>
+      {% if player %}<h2>Opinion of House {{ player.name }}</h2>
+      {% for m in h.recent %}<div class="house-fact"><span>{{ m.event }}<small>{{ day_label(m.turn) }}</small></span>{{ delta(m.value) }}</div>
+      {% else %}<small>No recent events affecting relations.</small>{% endfor %}{% endif %}
+      <button class="link" data-profile-go="dynasty">View the court of House {{ h.name }} →</button>
+    </section>
+  </div>
+  <footer><button class="link" data-profile-close>Close</button>
+    <span role="status" data-profile-result></span></footer>
+</dialog>
+{% endif %}

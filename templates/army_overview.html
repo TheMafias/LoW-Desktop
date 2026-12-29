@@ -1,0 +1,30 @@
+<div id="army-overview">
+<nav class="command-tabs"><button data-army-tab="forces">Armies</button><button data-army-tab="towns">Garrisons</button></nav>
+{% set deployed=namespace(n=0) %}{% for a in field_armies %}{% set deployed.n=deployed.n+a.force.values()|sum %}{% endfor %}
+<div class="command-stats">
+<span>Total soldiers<strong>{{ number(army) }}</strong></span><span>In armies<strong>{{ number(deployed.n) }}</strong></span>
+<span>In garrisons<strong>{{ number(army-deployed.n) }}</strong></span><span>Weekly wages<strong>{{ number(gold.wages) }} gold</strong></span></div>
+
+<div data-army-page="forces" hidden>
+<h2>Field armies</h2>
+{% for a in field_armies %}{% set s=a.supply %}
+<div class="command-row">
+<button class="force-choice" aria-expanded="false" aria-controls="stores-{{ a.id }}" data-force="{{ a.id }}">{{ crest(a.house) }}<span>{{ a.name }}
+<small>{% if a.besieging %}Besieging {{ index[a.pid].name }}{% elif a.moving %}{{ index[a.pid].name }} → {{ index[a.path[-1]].name }} · {{ a.weeks }}w left{% elif a.raid_target %}Raiding {{ index[a.raid_target].name }}{% else %}{{ index[a.pid].name }} · Stationed{% endif %} · {{ number(a.force.values()|sum) }} soldier{{ 's' if a.force.values()|sum!=1 }}</small></span></button>
+<div class="field-cost" role="group" aria-label="Weekly upkeep">
+<span>Upkeep / week</span>
+<div>{% for good,n in [('gold',a.wage_share)] + s.upkeep.items()|list if n %}
+<span title="{{ 'Gold · wage share' if good=='gold' else good }} per week" aria-label="{{ good }} {{ n|round(2) }} per week">{{ icon(good) }}{{ '%g'|format(n|round(2)) }}</span>
+{% else %}—{% endfor %}</div></div>
+<b class="{{ 'loss' if not s.path or not s.supplied else 'gain' }}">{{ 'Supply line cut' if not s.path else 'Shortage' if not s.supplied else 'Supplied' }}</b>
+<button data-army="{{ a.id }}">View army ›</button></div>
+<section hidden class="command-card" id="stores-{{ a.id }}" aria-label="{{ a.name }} supplies" data-stores="{{ a.id }}">
+{% include 'store_bars.html' %}
+<div class="command-actions"><button data-locate="{{ a.pid }}">Locate on map</button><button data-army="{{ a.id }}" data-inspect="supply">Review supply line</button>{% if not s.stacks %}<button data-army="{{ a.id }}" data-inspect="raid">Raid orders</button>{% endif %}</div></section>
+{% else %}<p>No field armies. <button class="link" data-army-tab="towns">Go to Garrisons to form an army ›</button></p>{% endfor %}
+</div>
+<div data-army-page="towns">
+{{ local_garrison() }}
+<h2>Other garrisons</h2>
+{% for town,force in garrisons if town.id != focus.id %}<div class="command-row"><span>{{ town.name }}<small>{% for uid,n in force.items() if n %}{{ number(n) }} {{ units[uid].name }}{{ ' · ' if not loop.last }}{% endfor %}</small></span><b>{{ number(force.values()|sum) }}</b><button data-panel="military" data-tab="Organize" data-province="{{ town.id }}">Organize ›</button></div>
+{% else %}<p>No other garrisons.</p>{% endfor %}</div></div>

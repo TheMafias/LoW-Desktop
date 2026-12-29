@@ -1,0 +1,80 @@
+{% set w=h.front %}
+<div class="war-front">
+<div class="war-overview">
+<h2>War leaders and combined strength</h2>
+{% for side,power in [(w.side,w.strength),(w.opposition,w.enemy_strength)] %}
+<div class="line"><strong>{{ side[0] }} · Leader</strong><b>{{ number(power) }} power</b></div>
+<small>{{ side[1:]|join(', ') if side|length>1 else 'No supporting houses' }}</small>
+{% endfor %}
+{% set original=accords.scope(w.side[0],w.opposition[0],"") %}
+<small>Cause · {{ h.war_reason }}{% if original.authority %} · Authorized by {{ original.authority }}{% endif %}</small>
+{% for town in provinces if town.occupation and town.house in w.side+w.opposition and town.occupation.original in w.side+w.opposition %}
+{% if town.owned %}<button class="link" data-panel="province" data-province="{{ town.id }}">Manage occupation · {{ town.name }} · {{ town.occupation.weeks }}/{{ hold_weeks }} →</button>
+{% else %}<small>Occupied · {{ town.name }} by {{ town.house }} · {{ town.occupation.weeks }}/{{ hold_weeks }}</small>{% endif %}{% endfor %}
+{% for town in w.conquered %}<small>Conquered · {{ town.name }} by {{ town.house }}</small>{% endfor %}
+<h2>War score <em class="{{ 'gain' if w.score>0 else 'loss' if w.score<0 }}">{{ '%+d'|format(w.score) }}</em></h2>
+<small>{{ w.weeks }} weeks at war · {{ w.wins }} won · {{ w.defeats }} lost</small>
+<div class="line">Battles and casualties <b>{{ '%+d'|format(w.battles) }}</b></div>
+<div class="line">Territory <b>{{ '%+d'|format(w.land) }}</b></div>
+<h2>War exhaustion</h2>
+{% for side,weight,losses in [(w.side[0],w.own,w.losses),(w.opposition[0],w.enemy,w.enemy_losses)] %}
+<small>{{ side }} · {{ losses }} units lost · {{ weight }}%</small>
+<meter value="{{ weight }}" max="100" aria-label="{{ side }} exhaustion"></meter>
+{% endfor %}
+<details><summary>How terms are judged</summary>
+<p>Each victory earns 10 points, each enemy unit lost earns 2 and each occupied or secured enemy town earns 25. Your losses count against you. War score ranges from −100 to +100.</p>
+<p>Exhaustion rises by 3 per week, 4 per lost unit and 12 per occupied home town. Councils weigh exhaustion, the value of each town and the cost of continued fighting.</p>
+<p>Unclaimed occupations return to their original house. Prisoners return free at peace.</p></details>
+{% if w.prisoners %}
+<h2 data-prisoners>Prisoners</h2>
+{% for r in w.prisoners %}
+<form method="post" action="/api/wars/{{ h.id }}">
+<small>Held by {{ r.holder }} · {% for uid,n in r.force.items() %}{{ n }} × {{ units.get(uid,{}).get('name',uid) }}{{ ' · ' if not loop.last }}{% endfor %}</small>
+<input type="hidden" name="group" value="{{ r._id }}">
+<button name="order" value="ransom">{{ 'Pay' if r.owner==player.name else 'Collect' }} {{ r.price }} gold ransom</button>
+</form>
+{% endfor %}{% endif %}
+</div>
+<div class="war-negotiations">
+<h2>{{ 'Peace negotiations' if w.leader else 'Separate peace' }}</h2>
+{% for r in promises if r.enemy in w.opposition %}<small>Promised to {{ r.recipient }} · {{ index[r.pid].name }}</small>{% endfor %}
+{% if not w.leader %}<small>Leaving without permission damages relations with your allies.</small>
+<form action="/api/envoys" method="post"><input type="hidden" name="target" value="{{ w.side[0] }}"><input type="hidden" name="third" value="{{ h.name }}"><button name="kind" value="leave">Request permission to withdraw</button></form>{% endif %}
+{% if w.side|length>1 or w.opposition|length>1 %}<p>Leaders settle for both sides. A supporter can refuse and continue alone, angering houses that signed.</p>{% endif %}
+{% if h.war_reason in ('Rebellion','Claim the throne','Disputed royal succession') %}<p class="loss">A defeated challenger loses 15 allegiance and a quarter of remaining gold (up to 250). A loyal regional lord may replace a defeated warden.</p>{% endif %}
+{% if h.terms and h.peace_by==h.name %}
+<p class="loss">{{ "Counteroffer · Receive" if h.terms.counter else "Their terms · Pay" }} {{ h.terms.gold }} gold · {{ h.terms.tribute }}/week{% for pid in h.terms.provinces %} {{ "receive" if h.terms.counter else "concede" }} {{ index[pid].name }}{% endfor %}.</p>
+{% endif %}
+{% if h.terms %}
+{% if h.terms.give %}<small>Offer {{ h.terms.give }} gold</small>{% endif %}
+{% for pid in h.terms.cede %}<small>Concede {{ index[pid].name }}</small>{% endfor %}
+{% if h.terms.good %}<small>Receive {{ h.terms.quantity }} {{ h.terms.good }} and {{ h.terms.weekly }} per week</small>{% endif %}
+<small>{{ h.terms.political or '' }} {{ h.terms.policy or '' }} {{ h.terms.against or '' }}</small>{% endif %}
+{% if h.terms and h.peace_by==player.name %}
+<small>Submitted · {{ h.terms.gold }} gold and {{ h.terms.tribute }}/week
+{% for pid in h.terms.provinces %} · {{ index[pid].name }}{% endfor %}</small>
+{% elif not h.retry and h.peace_by!=player.name %}
+<details><summary>{{ 'Counteroffer' if h.peace_by else 'Set demands' }}</summary>
+<form class="peace-terms" method="post" action="/api/wars/{{ h.id }}">
+<details><summary>Demand settlements</summary>
+{% for p in w.available %}{% set scope=accords.scope(player.name,h.name,p.id) %}<label><input type="checkbox" name="province" value="{{ p.id }}"> {{ p.name }}</label>
+{% if scope.exceeds %}<small class="loss">Beyond war aims · opinion penalty</small>{% endif %}{% if scope.promise %}<small>Promised to {{ scope.promise }}</small>{% endif %}{% endfor %}</details>
+<details><summary>Offer settlements</summary>{% for p in w.concessions %}<label><input type="checkbox" name="cede" value="{{ p.id }}"> {{ p.name }}</label>{% endfor %}</details>
+<div class="inline"><label>Demand gold<input name="gold" type="number" value="0" min="0"></label><label>Offer gold<input name="give" type="number" value="0" min="0"></label></div>
+<label>Gold tribute per week · 4 weeks<input name="tribute" type="number" value="0" min="0"></label>
+<label>Resource<select name="good">{% for g in resources %}<option>{{ g }}</option>{% endfor %}</select></label>
+<div class="inline"><label>Demand once<input name="quantity" type="number" value="0" min="0"></label><label>Weekly · 4 weeks<input name="weekly" type="number" value="0" min="0"></label></div>
+<label>Restriction<select name="policy"><option value="">None</option>{% for kind in accords.PENALTIES %}<option value="{{ kind }}">{{ kind|title }}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="impose"> Require House {{ h.name }} to restrict another house</label>
+<label hidden data-restriction-target>House outside this war
+<select name="against" disabled required><option value="">Choose a house</option>
+{% for other in houses if other.name not in w.side+w.opposition %}<option value="{{ other.name }}">House {{ other.name }}</option>{% endfor %}</select></label>
+<small data-restriction-summary data-opponent="{{ h.name }}" data-player="{{ player.name }}" aria-live="polite">Leave unchecked to have House {{ h.name }} lift the selected restriction against House {{ player.name }}.</small>
+<label>Political terms<select name="political"><option value="">None</option>{% if h.overlord_id==player.id %}<option value="submission">Renew fealty</option>{% endif %}{% if h.royal or (h.rank=="Warden" and player.overlord_id==h.id) %}<option value="title">Demand {{ "Crown" if h.royal else "wardenship" }}</option>{% endif %}<option value="recognition">Recognize our claims</option></select></label>
+<button name="order" value="demand">Send terms</button></form></details>
+{% endif %}
+<details><summary>Offer surrender</summary>
+<p>Pay {{ [100,[0,player.treasury]|max]|min|int }} gold and concede {{ w.lost|map(attribute='name')|join(', ') or 'no towns' }}. Supporting houses can refuse peace and fight on alone.</p>
+<form method="post" action="/api/wars/{{ h.id }}" title="Accept these surrender terms and end the war?"><button class="danger" name="order" value="surrender">Surrender to {{ h.name }}</button></form>
+</details>
+</div></div>

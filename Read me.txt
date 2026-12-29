@@ -1,0 +1,8 @@
+Lords of War for Windows x64
+
+Extract the entire ZIP to a folder you can write to.
+Double-click Play Lords of War.cmd. Keep the files together.
+Python is bundled. The standard window uses Microsoft Edge WebView2 Runtime.
+If the window fails to open, try Play in compatibility mode.cmd. This uses Microsoft Edge
+in a dedicated app window with the same local campaigns.
+Campaigns and logs are stored in %LOCALAPPDATA%\LoW.

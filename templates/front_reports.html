@@ -1,0 +1,24 @@
+{% macro roster(force) %}{% for uid,n in force.items() if n %}{{ number(n) }} {{ units.get(uid,{}).get('name',uid) }}{{ ' · ' if not loop.last }}{% endfor %}{% endmacro %}
+<nav class="command-tabs"><button data-war-nav="overview">Overview</button><button data-war-nav="reports">Fronts &amp; reports</button><button data-war-nav="peace">Peace terms</button></nav>
+{% set home_attacks=h.aggressor in w.side %}
+<div class="command-stats"><span>Attacker<strong>{{ (w.side if home_attacks else w.opposition)[0] }}</strong></span><span>Defender<strong>{{ (w.opposition if home_attacks else w.side)[0] }}</strong></span><span>War goal<strong>{{ h.war_reason or 'War' }}</strong></span><span>War score<strong>{{ '%+d'|format(w.score) }}</strong></span></div>
+<div class="front-reports">
+<h2>Sieges and occupations</h2>
+{% set seen=namespace(any=false) %}
+{% for town in provinces if town.house in w.side+w.opposition %}
+{% set foes=w.opposition if town.house in w.side else w.side %}
+{% if town.siege and siege_members(town.siege).values()|select('in',foes)|list %}
+{% set seen.any=true %}
+<div class="command-row"><span>{{ town.name }} · Siege<small>{% for key,owner in siege_members(town.siege).items() if key in banners %}{{ banners[key].name }} ({{ banners[key].force.values()|sum }}) · {% endfor %}{{ town.soldiers }} defenders</small></span>
+<div><small>{{ town.siege.weeks }}w · {{ 'Walls breached' if not wall_bonus(town) else 'Wall damage' }}</small><progress max="100" value="{{ 100-town.get('wall_condition',100) if wall_bonus(town) else 100 }}"></progress></div>
+<button data-locate="{{ town.id }}">Locate ›</button></div>
+{% endif %}
+{% if town.occupation and town.occupation.original in foes %}
+{% set seen.any=true %}
+<div class="command-row"><span>{{ town.name }}<small>Controlled by House {{ town.house }} · {{ town.occupation.weeks }} weeks</small></span><b>Occupied</b><button data-panel="province" data-province="{{ town.id }}">{{ 'Manage' if town.owned else 'Inspect' }} ›</button></div>
+{% endif %}{% endfor %}
+{% if not seen.any %}<p>No active sieges or occupations.</p>{% endif %}
+<h2>Battle reports</h2>
+{% for b in w.reports %}<div class="command-card">{% include 'battle_report.html' %}</div>{% else %}<p>Your house has fought no battles in this war.</p>{% endfor %}
+<div class="command-actions"><button data-war-nav="peace">Negotiate peace</button><button data-war-nav="prisoners" {{ 'disabled' if not w.prisoners }}>Review prisoners ({{ w.prisoners|length }})</button></div>
+</div>

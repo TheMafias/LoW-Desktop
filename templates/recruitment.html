@@ -1,0 +1,130 @@
+{% macro progress(left,total,active,paused=false) %}
+{% if active %}{{ 'Paused · ' if paused }}{{ left }} week{{ 's' if left!=1 }} left
+<progress value="{{ [0,total-left]|max }}" max="{{ total }}" aria-label="Weeks completed"></progress>
+{% else %}Queued{% endif %}
+{% endmacro %}
+{% macro controls(facility,position,name,version) %}
+{% if facility=='port' or position.length>1 %}
+<form class="queue-actions" method="post" action="{{ origin }}">{{ order('change_queue') }}
+<input type="hidden" name="facility" value="{{ facility }}">
+<input type="hidden" name="slot" value="{{ position.index0 }}">
+<input type="hidden" name="version" value="{{ version }}">
+{% if position.length>1 %}
+<button name="change" value="up" aria-label="Move {{ name }} up" title="Move up" {% if position.first %}disabled{% endif %}>↑</button>
+<button name="change" value="down" aria-label="Move {{ name }} down" title="Move down" {% if position.last %}disabled{% endif %}>↓</button>
+{% endif %}
+{% if facility=='port' %}<button name="change" value="cancel" title="Cancel {{ name }} without a gold or materials refund." aria-label="Cancel {{ name }}">Cancel</button>{% endif %}
+</form>
+{% endif %}
+{% endmacro %}
+<section data-section="Recruit">
+{% if not focus.owned %}<p>Recruitment is only available in your own provinces.</p>
+{% else %}
+{% set pending=training_rows|selectattr("cmd","defined")|map(attribute="cmd")|list %}
+{% set total_training=focus.training+pending|sum(attribute="payload.count") %}
+{% set fleet=focus.get('fleet',{}) %}
+<div class="recruit-layout">
+<div class="recruit-catalog">
+<nav aria-label="Recruitment facilities">
+{% for label in ('Barracks','Port') %}<button type="button" data-facility="{{ label }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}
+</nav>
+<div data-catalog="Barracks">
+{% if focus.occupation %}<p>Recruitment opens after permanent conquest.</p>
+{% elif not focus.capacity %}<button class="link" data-panel="build" data-province="{{ focus.id }}" data-tab="Military">Build barracks to train troops →</button>
+{% else %}
+<h2>Recruit troops <em>{{ number(focus.population) }} residents</em></h2>
+<small>{{ focus.capacity }} training slot{{ 's' if focus.capacity!=1 }} · 100 soldiers per order</small>
+{% for uid,u in units.items() %}
+<div class="recruit-card">
+<details class="unit-stats"><summary><span>{{ u.name }}</span><small>{{ u.training_time_ticks }}w · {{ costs(u.training_cost)|title }}</small></summary>
+<small>Requires 100 {{ units[u.prerequisite].name if u.prerequisite else "residents" }}</small><div class="line">Health <b>{{ u.hp_per_unit }} HP</b></div>
+<div class="line">Damage <b>{{ u.damage_per_unit }} · {{ u.damage_type }}</b></div>
+<div class="line"><span title="Plains and grassland 5 · Forest 6 · Hills 7 · Mountains 9 · Sea 1 · Dirt road saves 1 point on land">Movement points / week</span> <b>{{ u.movement_speed }}</b></div>
+<small>Weekly upkeep per 100 · {{ u.weekly_wage }} gold + supplies</small>{{ costs(u.batch_upkeep) }}{% if u.operations %}<small>While bombarding, also</small>{{ costs(u.operations) }}{% endif %}
+</details>
+<form method="post" action="{{ origin }}">{{ order('train_unit') }}<input type="hidden" name="count" value="1">
+<button name="unit_id" value="{{ uid }}" aria-label="Recruit {{ u.name }}" {% if (free.get(u.prerequisite,0) if u.prerequisite else focus.population)<100 %}disabled{% endif %}>{{ 'Queue' if total_training>=focus.capacity else 'Recruit' }}</button></form>
+
+</div>
+{% endfor %}{% endif %}
+</div>
+<div data-catalog="Port" hidden>
+{% if not focus.coastal %}<p>Only coastal settlements can build a port.</p>
+{% elif not focus.port %}<button class="link" data-panel="build" data-province="{{ focus.id }}" data-tab="Military">Build a port to commission ships →</button>
+{% else %}
+<h2>Fleet · {{ yard.used }} / {{ yard.limit }} <em>{{ yard.slots }} shipyard{{ 's' if yard.slots!=1 }}</em></h2>
+<small>Gold is paid upfront. Trade ships use materials weekly and pause if supplies run short.</small>
+{% if focus.siege or focus.occupation %}<p>Shipbuilding paused.</p>{% elif yard.used>=yard.limit %}<p>Fleet full. Upgrade the port or retire a ship.</p>{% endif %}
+{% for key,ship in ships.items() %}
+{% set count=fleet.get(key,0) %}
+{% set away=at_sea[focus.id,key] if ship.cargo is defined else 0 %}
+<div class="recruit-card">
+<details class="unit-stats"><summary><span>{{ ship.name }}</span><small>{% if ship.cargo is defined %}{{ ship.cargo }} cargo · {% endif %}{{ ship.weeks }}w · {{ ship.gold }} gold · {{ count }} built</small></summary>
+<small>{{ 'Total materials' if ship.cargo is defined else 'Materials upfront' }} · {{ costs(ship.materials) }}</small>
+{% if ship.cargo is defined %}<small>Weekly build · {{ costs(weekly_ship_costs[key]) }}</small>{% endif %}
+<small>Weekly upkeep · {{ costs(ship.upkeep) }}</small>
+<p>{% if ship.cargo is defined %}{{ count-away }} unassigned · {{ physical_at_sea[focus.id,key] }} at sea · {{ away-physical_at_sea[focus.id,key] }} assigned in port.{% elif key=='fish' %}Fishes automatically and delivers food on return.{% else %}Protects departures in port and can blockade crossings at sea.{% endif %}</p>
+{% if count > away %}
+<form method="post" action="{{ origin }}" title="Retire one ship without a refund?">{{ order('ship_retire') }}<button class="danger" name="kind" value="{{ key }}">Retire</button></form>
+{% endif %}
+</details>
+<form method="post" action="{{ origin }}">{{ order('ship_build') }}
+{% set waiting=yard.jobs|length>=yard.slots %}
+{% if waiting %}<input type="hidden" name="queue" value="1">{% endif %}
+<button name="kind" value="{{ key }}" aria-label="Build {{ ship.name }}" {% if yard.used>=yard.limit or focus.occupation or focus.siege %}disabled{% endif %}>{{ 'Queue' if waiting else 'Build' }}</button></form>
+</div>
+{% endfor %}
+{% for b in vessels if b.home==focus.id %}
+<form class="item sail" data-vessel="{{ b.id }}" method="post" action="{{ origin }}">{{ order("sail") }}
+<input type="hidden" name="vessel" value="{{ b.id }}">
+<strong>{{ 'Fishing boat ' ~ loop.index if b.kind=='fish' else 'Fleet · ' ~ b.count ~ ' warships' }}</strong>
+<small>{{ b.activity }}{{ ' · Blocked' if b.blocked }}{% if b.kind=='fish' %} · {{ number(b.cargo) }} / {{ b.capacity }} Food · {{ 'Manual' if b.manual else 'Auto' }}{% endif %}</small>
+<label>Destination<select name="destination">{% for s in ocean %}<option value="{{ s.id }}" {{ 'selected' if b.target==s.id }}>{{ s.name }} · {{ s.richness }}%</option>{% endfor %}</select></label>
+<div class="inline"><button name="action" value="move">{{ 'Assign' if b.kind=='fish' else 'Move' }}</button>
+{% if b.kind=='fish' %}<button name="action" value="auto">Auto</button>
+{% else %}<button name="action" value="home">Return</button>
+{% if b.position!=b.home and b.position==b.target and not b.blockade %}<button name="action" value="blockade" title="Blocking neutral shipping can provoke retaliation">Blockade</button>{% endif %}{% endif %}</div>
+</form>{% endfor %}
+{% endif %}
+</div>
+</div>
+<div class="recruit-queues">
+<section><h2>Barracks queue <em>{{ total_training }} order{{ "s" if total_training!=1 }}</em></h2>
+<div class="training-list">
+{% for row in training_rows %}
+<div class="training-slot">
+{% if row.job is defined %}
+{% set job=row.job %}{% set name=units[job.unit_id].name %}
+<span>{{ name }}{% if job.count>1 %} × {{ job.count }}{% endif %}<small>{{ progress(job.remaining_ticks, units[job.unit_id].training_time_ticks, row.slot<focus.capacity) }}</small></span>
+{% else %}
+{% set cmd=row.cmd %}{% set name=units[cmd.payload.unit_id].name %}
+<span>{{ name }}{% if cmd.payload.count>1 %} × {{ cmd.payload.count }}{% endif %}<small>Queued · Next weekly update</small></span>
+{% endif %}
+<div class="queue-buttons">
+{{ controls('barracks',loop,name,barracks_version) }}
+{% if row.job is defined %}
+<form method="post" action="{{ origin }}">{{ order('cancel_training') }}
+<input type="hidden" name="slot" value="{{ row.slot }}"><input type="hidden" name="unit_id" value="{{ job.unit_id }}"><input type="hidden" name="training_id" value="{{ job.training_id|default('') }}">
+<button title="Return {{ recruits_per_unit }} recruits. Spent materials are not refunded.">Cancel{{ ' one' if job.count>1 }}</button></form>
+{% else %}
+<form method="post" action="{{ url_for('map_routes.cancel_command',command_id=cmd._id) }}"><button>Cancel</button></form>
+{% endif %}
+</div></div>
+{% else %}<small>No troops in training.</small>{% endfor %}
+</div></section>
+<section><h2>Port queue <em>{{ yard.jobs|length }} order{{ "s" if yard.jobs|length!=1 }}</em></h2>
+<div class="training-list">
+{% for job in yard.jobs %}
+{% set bill=ship_bills[loop.index0] if loop.index<=yard.slots else none %}
+<div class="training-slot"><span>{{ ships[job.kind].name }}
+<small>{{ progress(job.weeks,job.duration|default(ships[job.kind].weeks),loop.index<=yard.slots,focus.siege or focus.occupation or (bill and bill.short)) }}</small>
+{% if bill and bill.due %}<small>Next payment · {{ costs(bill.due) }}</small>
+{% if bill.short %}<small class="loss">Short · {{ costs(bill.short) }}</small>{% endif %}
+{% elif not job.materials %}<small>Materials prepaid</small>{% endif %}</span>
+{{ controls('port',loop,ships[job.kind].name,port_version) }}</div>
+{% else %}<small>{{ 'No ships under construction.' if focus.port else 'No port in this settlement.' }}</small>{% endfor %}
+</div></section>
+</div>
+</div>
+{% endif %}
+</section>

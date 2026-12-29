@@ -1,0 +1,63 @@
+{% if focus.is_sea %}<p>Choose a land province to manage its economy.</p>
+{% else %}
+<div class="place">
+{% if not inline_town %}<h2>{{ focus.name }}</h2>{% endif %}
+{% if focus.housing_tier>=2 %}
+<details {{ "open" if not focus.specialization }}><summary>{{ focus.specialization or "Choose a specialization" }}{% if focus.transition %} → {{ focus.transition.target }} · {{ focus.transition.left }}w{% endif %}</summary>
+<small>52 weeks to specialize. First transition has no modifier. Switching reduces all three categories by 25% until complete. A new choice restarts the timer.</small>
+<form action="{{ origin }}" method="post">{{ order("specialize") }}
+{% for name,goods in [("Farmland","Food, Wood, Mounts"),("Industrial","Planks, Slabs, Metal, Tools"),("Mineral Town","Stone, Metal Ore, Precious Ore")] %}
+<button name="target" value="{{ name }}" {{ "disabled" if name==(focus.transition.target if focus.transition else focus.specialization) }}>{{ name }}</button><small>+35% {{ goods }} · −25% other categories{% if name=="Industrial" %} · +25% tax income and natural growth{% endif %}</small>
+{% endfor %}</form></details>
+{% endif %}
+<div class="pair" tabindex="0" aria-describedby="flow-housing">{{ icon('people') }} {{ number(focus.population) }} / {{ number(housing) }} housed</div>
+<div class="flow-tip" role="tooltip" id="flow-housing" hidden><strong>Residents and housing</strong>
+<p>{{ number(focus.population) }} people live here. Housing provides {{ number(housing) }} places. Each 10 residents above capacity cost 1 stability.</p>
+{% if housing > focus.population %}
+<p>{{ '%.1f'|format(100*(housing-focus.population)/housing) }}% vacant. In prosperous towns, a higher vacancy percentage attracts more migrants.</p>
+{% endif %}
+<p>Monthly emigration limit · {{ number(max_departures) }} resident{{ 's' if max_departures != 1 }} across all destinations (0.5% of population, rounded down).</p>
+<small>Migrants can cross the sea only along active trade routes.</small>
+<small>Last monthly change including migration · {{ delta(focus.population_change|default(0)) }}</small></div>
+<meter max="{{ [housing,focus.population,1]|max }}" value="{{ focus.population }}" aria-label="Housing occupied"></meter>
+<div class="stats estate-figures">
+<span tabindex="0" aria-describedby="flow-growth">Natural growth / month {{ delta(growth) }}</span>
+<span tabindex="0" aria-describedby="flow-stability">Stability <b class="{{ 'loss' if stability < 0 }}">{{ stability }}</b></span>
+<span tabindex="0" aria-describedby="flow-prosperity">Prosperity <b>{{ '%.1f'|format(focus.prosperity) }}</b></span>
+<span tabindex="0" aria-describedby="flow-workforce">Workforce <b>{{ number(labor.available) }} for {{ number(labor.jobs) }} jobs</b></span>
+</div>
+<div class="flow-tip" role="tooltip" id="flow-growth" hidden><strong>Monthly natural growth</strong>
+{% if focus.hunger_weeks %}<p>Hunger has stopped growth.</p>{% elif focus.freezing_weeks %}<p>Insufficient heating has stopped growth.</p>{% elif not housing %}<p>Build housing to allow growth.</p>{% else %}
+{% set base_growth = growth / industrial if growth > 0 else growth %}
+<p>Housing adds {{ '%.2f'|format(housing*0.0004) }}. Population, spare housing and prosperity add {{ '%+.2f'|format(base_growth-housing*0.0004) }}.</p>
+{% if industrial > 1 and growth > 0 %}<p>Industrial · +25% natural growth ({{ '%+.2f'|format(growth-base_growth) }}).</p>{% endif %}
+<small>{{ '%+.2f'|format(growth) }} before migration and rounding. Overcrowding slows growth.</small>{% endif %}</div>
+<div class="flow-tip" role="tooltip" id="flow-stability" hidden><strong>Stability · {{ stability }}</strong>
+{% for label,value in focus.factors.items() if value %}<div class="line">{{ label }} {{ delta(value) }}</div>{% endfor %}
+<small>Every 100 soldiers add +{{ (100*stability_per_unit)|int }} stability, including militia and stationed armies. Visiting troops and besiegers give no bonus.</small>
+<small>Personal domain · {{ focus.domain_count }} / {{ focus.domain_limit }} settlements. Each extra holding costs 8 stability in every town, up to 80.</small>
+<small>At −25 stability tax receipts fall 25%. At −50 they fall 50% and population growth stops.</small></div>
+<div class="flow-tip" role="tooltip" id="flow-prosperity" hidden><strong>Prosperity · {{ '%+.2f'|format(focus.prospect) }} projected per month</strong>
+<p>{% if stability < 0 %}Instability costs {{ '%.1f'|format(-stability/10) }} per month.{% else %}Production and consumption earn prosperity at {{ stability }}% of their full rate.{% endif %} Negative reserves cost 0.1 per missing good.</p>
+<small>Prosperity affects growth. Range −100 to +100.</small></div>
+<div class="flow-tip" role="tooltip" id="flow-workforce" hidden><strong>Staffing · {{ number(labor.ratio*100) }}%</strong>
+<p>{{ number(labor.available) }} workers for {{ number(labor.jobs) }} jobs. Shortages reduce production.</p></div>
+<div class="flow-tip" role="tooltip" id="flow-domain" hidden>
+<strong>Personal domain</strong>
+<p>Settlements your house rules directly. The limit is 3 for minor lords, 5 for wardens and 7 for the Crown.</p>
+<p>Each extra settlement costs 8 stability in every town you own, up to 80. Your current penalty is {{ -focus.factors['Oversized domain'] }}.</p>
+<small>At −25 stability, towns lose 25% of tax income. At −50, they lose 50% and population growth stops.</small>
+</div>
+<small tabindex="0" aria-describedby="flow-domain" class="{{ 'loss' if focus.domain_count > focus.domain_limit }}">Personal domain · {{ focus.domain_count }} / {{ focus.domain_limit }} settlements{% if focus.domain_count>focus.domain_limit %} · {{ focus.factors['Oversized domain'] }} stability{% endif %}</small>
+{% if focus.unrest_tax %}<small class="loss">Unrest · −{{ focus.unrest_tax }}% tax income{{ ' · Growth stopped' if focus.unrest_tax==50 }}</small>{% endif %}
+{% if focus.isolated %}<small class="loss">Cut off from capital · −60 stability</small>{% endif %}
+{% if focus.population > housing %}<small class="loss">Overcrowding reduces stability. Expand housing.</small>{% endif %}
+{% if labor.ratio < 1 %}<small class="loss">Only {{ number(labor.ratio*100) }}% staffed. Output is reduced.</small>{% endif %}
+</div>
+<h2>Provincial tax <em>Weekly estimate</em></h2>
+<form action="{{ origin }}" method="post">{{ order('set_tax_rate') }}
+<div class="inline"><label>Rate (%)<input type="number" min="0" max="100" value="{{ focus.tax_rate }}" name="tax_rate" required></label><button>Queue tax</button></div>
+<input class="tax-slider" type="range" min="0" max="100" step="1" value="{{ focus.tax_rate }}" aria-label="Tax rate in percent">
+<p>About <b data-tax-base="{{ taxable }}" data-divisor="{{ divisor }}" data-carry="{{ focus.tax_carry|default(0) }}">{{ number(weekly_estimate) }}</b> gold at current trade and population.{% if industrial > 1 %} Includes +25% Industrial tax income.{% endif %} Each extra tax point costs 2 stability before limits.</p>
+</form>
+{% endif %}

@@ -1,0 +1,9 @@
+{
+ "opinion_bands":[[-60,-31,10],[-30,-1,30],[0,0,20],[1,30,30],[31,60,10]],
+ "opinion_weeks":104,
+ "marriage_chance":0.18,
+ "pacts":["political","mutual","offensive","defensive"],
+ "urgent_weeks":8,
+ "assistance_opinion":20,
+ "priority_reserve_weeks":4
+}

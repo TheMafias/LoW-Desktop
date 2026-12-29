@@ -1,0 +1,57 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#0a151d;--gold:#edc587;--paper:#f9ebd1;--line:#efc99047}
+body{margin:0;background:var(--ink) url(images/citadel.svg) center right/cover fixed no-repeat;color:var(--paper);font:16px/1.5 "Segoe UI",sans-serif}
+main{display:grid;min-height:100vh;place-items:center;padding:4vh 6vw;background:#0613209c}
+.main{place-items:center start;background:linear-gradient(90deg,#06101cfa 0%,#091623ed 23%,#0b1828b8 40%,transparent 68%)}
+.title{text-align:center;width:clamp(360px,40vw,640px);text-shadow:0 3px 12px #09131e}
+.crown{width:74px;color:var(--gold)}
+h1,h2,nav,button,strong{font-family:Georgia,serif;font-weight:normal}
+h1{margin:0;font-size:40px;line-height:1.2;letter-spacing:.02em}
+.title h1{font-size:clamp(39px,4.75vw,90px);text-transform:uppercase;white-space:nowrap;letter-spacing:.025em}
+i{font-size:.62em;text-transform:lowercase;color:var(--gold)}
+.ornament{display:flex;align-items:center;justify-content:center;gap:12px;color:var(--gold);font-size:12px;margin:2vh auto 4vh}
+.ornament:before,.ornament:after{content:"";width:35%;height:1px;background:linear-gradient(90deg,transparent,var(--gold))}
+.ornament:after{transform:rotate(180deg)}
+nav{width:80%;margin:auto;max-width:385px}
+button,a{text-decoration:none;color:var(--gold);cursor:pointer}
+button,nav a,.worlds a{display:block;border:1px solid var(--line);background:#101e29a8;padding:10px 20px;font-size:18px;text-align:center;transition:.15s;color:var(--paper);line-height:1.35}
+nav a,nav button{font-size:clamp(18px,2.45vh,26px);letter-spacing:.045em;width:100%;padding:1.15vh 0;margin:1vh 0}
+button:hover,nav a:hover,.worlds a:hover,.chosen,.house:hover,.house:has(:checked){background:#513c29c7!important;border-color:var(--gold)!important}
+a:hover{color:white}
+.gold{color:#25190f!important;background:linear-gradient(120deg,#d4a566,#ffe4ae 55%,#dca969)!important;text-shadow:none;border-color:#ffe1a8;box-shadow:inset 0 0 0 3px #20170e35}
+.gold:hover{background:#ffe6bc!important}
+small,.top,.back{display:block;font:13px/1.5 "Segoe UI",sans-serif;letter-spacing:.03em}
+small{opacity:.82;overflow-wrap:anywhere}
+.panel{width:min(700px,95%);padding:26px 38px;background:#0a1722f7;border:1px solid var(--line);box-shadow:0 12px 65px #0007;overflow-wrap:anywhere}
+.top,.row,.inline,.choices,.worlds{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top{padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:18px;text-transform:uppercase;letter-spacing:.15em;font-size:12px}
+.back{margin-top:22px;text-align:right}
+p{color:#c4cbd0;font-size:15px}
+p[role=alert],output{color:var(--gold)}
+output:not(:empty){position:fixed;bottom:20px;right:20px;padding:12px 25px;background:var(--ink);border:1px solid var(--gold)}
+label{display:block;margin:16px 0;color:var(--gold)}
+input:not([type=checkbox],[type=radio]),select{display:block;width:100%;background:#111f2b;border:1px solid var(--line);border-radius:2px;padding:10px 12px;font:inherit;color:var(--paper);margin-top:5px}
+input{accent-color:var(--gold)}
+.inline{margin:20px 0 12px}
+.inline button,.row button{white-space:nowrap}
+.worlds{flex-wrap:wrap;justify-content:start;margin:18px 0}
+.worlds a{max-width:100%;font-size:16px}
+.row{border-top:1px solid var(--line);padding:13px 0}
+.row>div{min-width:0}
+strong{font-size:20px}
+h2{color:var(--gold);font-size:24px;margin-bottom:10px}
+.house{flex:1;padding:13px 5px;border:1px solid var(--line);cursor:pointer;margin:0;text-align:center;color:var(--paper);position:relative}
+.house input{position:absolute;left:8px;top:8px}
+.shield{display:block;background:var(--color);margin:auto;width:46px;height:52px;clip-path:polygon(0 0,100% 0,92% 70%,50% 100%,8% 70%);font:26px/44px Georgia,serif}
+:focus-visible{outline:2px solid #ffd897;outline-offset:3px}
+@media(max-height:680px){.crown{width:48px}.ornament{margin:1vh auto 2vh}.panel{padding:18px 28px}.house{padding:6px}label{margin:10px 0}p{margin:9px 0}}
+
+#marches .choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#marches .house{height:100%;padding:7px 3px}
+#marches .shield{width:32px;height:36px;font:20px/31px Georgia}
+
+#marches .choices{max-height:42vh;overflow:auto;padding:3px 5px;scrollbar-color:#927c52 #1c1a15;align-items:stretch}
+#marches .house{height:auto}
+#marches .house:has(:checked){box-shadow:inset 0 0 0 2px var(--gold)}
+
+#marches fieldset{margin:0;padding:0;border:0;min-width:0}#marches [hidden]{display:none}

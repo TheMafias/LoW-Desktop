@@ -1,0 +1,54 @@
+#gamebar {display:flex;align-items:center;gap:18px;background:#101922;border-bottom:1px solid #927951;padding:10px 20px;font:14px Georgia,serif;color:#f9e7c9}
+#gamebar span {max-width:30vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#gamebar output {flex:1;color:#aecab3}
+#gamebar a,#gamebar button {background:none;color:#edc17e;cursor:pointer;font:inherit;border:0;padding:0;text-decoration:none}
+#gamebar a:hover,#gamebar button:hover {color:white;text-decoration:underline}
+body>header {padding:4px}
+body>header .nav-list .nav-item {margin-right:0}
+body>header .nav-item a {padding:.55rem .65rem}
+body>header .nav-right .dropdown-content {left:auto;right:0}
+@media(max-width:1040px){body>header .nav-item a {font-size:14px;padding:.5rem .35rem}#gamebar{gap:10px;font-size:13px}}
+#gamebar{position:sticky;top:0;z-index:1500;gap:14px;min-height:55px;padding:7px 18px;box-shadow:0 3px 14px #0004;white-space:nowrap}
+#gamebar .world-name{max-width:16vw;flex-shrink:2}
+#gamebar output:not(:empty),#clock-news:not([hidden]){position:fixed;right:18px;top:65px;z-index:1510;background:#162735;color:#ffda9f;border:1px solid #8a714b;padding:12px 16px;box-shadow:0 6px 14px #0006;white-space:normal}
+#gamebar output:not(:empty){top:auto;bottom:20px}
+#clock-news:not([hidden]){display:flex;gap:12px;align-items:start;max-width:min(82vw,520px);max-height:35vh;overflow:auto;font:15px/1.5 "Segoe UI",sans-serif}
+#clock-news button{background:none;color:inherit;cursor:pointer;border:0;font-size:18px}
+#gamebar:has(output:not(:empty)) #clock{margin-right:auto}
+#clock{display:flex;align-items:center;gap:10px;margin-left:auto}
+#clock .calendar{display:grid;gap:2px;min-width:105px;text-align:center;color:#fff2d9;font-size:16px;font-variant-numeric:tabular-nums}
+#clock #season{font:10px "Segoe UI",sans-serif;letter-spacing:2px;text-transform:uppercase;color:#c6b494}
+#clock .rates{display:flex;gap:3px}
+#clock button{background:#192a37;border:1px solid #5f594c;border-radius:3px;min-width:30px;height:32px;padding:0 7px;font:14px "Segoe UI",sans-serif}
+#clock #play{min-width:94px;color:#ffdc99}
+#clock #play[aria-pressed="true"]{color:#cbf8dc;background:#194435;border-color:#46896b}
+#clock .rates [aria-pressed="true"]{background:#e6c18c;color:#191b1e;border-color:#ffe0ae;font-weight:700}
+#clock button:hover{border-color:#e5c48c;text-decoration:none}
+#clock button:disabled{opacity:.55}
+#gamebar small{color:#b0a595}
+@media(max-width:1160px){#gamebar{gap:10px;padding:6px 10px}#gamebar .world-name{display:none}#clock{gap:6px}}
+@media(max-width:950px){#gamebar>a small,#gamebar>button small{display:none}#clock button{min-width:26px;padding:0 5px}#gamebar{gap:7px}}
+
+.map-builder:has(#map-viewer-canvas){padding:8px 0}
+#map-viewer-canvas{display:block}
+
+[data-topic]{--topic-color:#ebcc92}
+[data-topic=military]{--topic-color:#ffa38d}
+[data-topic=diplomacy]{--topic-color:#91c9ff}
+[data-topic=economy]{--topic-color:#91d6a1}
+[data-topic=construction]{--topic-color:#f2bc71}
+[data-topic=trade]{--topic-color:#cb91ff}
+[data-topic=dynasty]{--topic-color:#f0abd2}
+[data-topic=intrigue]{--topic-color:#c3acff}
+[data-topic=orders]{--topic-color:#bccbd7}
+[data-topic=crown]{--topic-color:#ffe17d}
+.notice-topic{display:block;color:var(--topic-color);font:600 11px/1.5 "Segoe UI",sans-serif;letter-spacing:.09em;text-transform:uppercase;margin-bottom:2px}
+#clock-news [data-topic]{display:block;border-left:3px solid var(--topic-color);padding-left:10px}
+#clock-news [data-topic]+[data-topic]{margin-top:10px}
+#clock-news .notice-topic svg{width:16px;height:16px;vertical-align:middle;margin-right:6px;fill:none;stroke:currentColor;stroke-width:1.6}
+
+#clock-news button[data-notice]{font:inherit;text-align:left;width:100%;padding-block:4px}
+#clock-news button[data-notice]:hover{background:#ffffff12}
+
+.town-weather{float:right;cursor:help;border-bottom:1px dotted currentColor}
+#clock #weather,.town-weather{color:hsl(clamp(0,calc(225 - min(var(--temp),25)*0.8 - clamp(0,var(--temp) - 25,25)*3.2 - max(0,var(--temp) - 75)*5),225) 88% 73%);font-size:14px}

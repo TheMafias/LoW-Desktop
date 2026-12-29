@@ -1,0 +1,105 @@
+{% include 'trade_deals.html' %}
+{% from 'deal_macros.html' import offer_card, exchange with context %}
+<section data-section="Trade" class="trade-workspace">
+<div class="trade-top">
+<div class="trade-imports">
+<div class="trade-label"><strong>Trade logistics</strong><small>{{ focus.name }}</small></div>
+<div class="trade-label" title="All incoming trade shipments due next week, before storage overflow."><small>Resource</small><small>Incoming / week</small></div>
+{% for key in resources %}
+<div class="trade-import" data-resource="{{ key }}"><span>{{ icon(key) }} {{ key }}</span>{{ delta(trade_imports.get(key,0)) }}</div>
+{% endfor %}
+</div>
+<div class="trade-editor">
+{% if trade_towns %}
+<form id="export-route" data-holds="{{ free_holds|tojson }}" data-total="{{ total_hold }}" data-capacity="{{ units_per_mount }}" action="{{ origin }}" method="post">
+<input type="hidden" name="route_id"><input type="hidden" name="trade_to_id">
+<script type="application/json" id="trade-towns">{{ trade_towns|tojson }}</script>
+<script type="application/json" id="trade-lanes">{{ trade_lanes|tojson }}</script>
+<input type="hidden" name="transport" value="land">
+<div class="trade-modes"><button type="button" data-mode-route="land" aria-pressed="true">Caravans</button><button type="button" data-mode-route="sea" aria-pressed="false">Sea Route</button></div>
+<div class="trade-inner">
+<small id="trade-hint">Click another town to send goods from '{{ focus.name }}'</small>
+<div data-needs-town hidden>
+<div class="trade-path"><strong>{{ focus.name }}</strong><button type="button" id="swap-towns" title="Swap towns to start a reverse shipment" aria-label="Swap towns">&#10230;</button><strong id="route-target"></strong></div>
+<select name="resource" hidden>{% for key in resources %}<option data-stock="{{ (focus.stockpiles or {}).get(key,0) }}">{{ key }}</option>{% endfor %}</select>
+<label><span id="trade-title">Shipment</span><select id="shipment-choice"></select></label>
+<div class="trade-inputs"><label>Frequency<select name="command_type">
+<option value="trade_send">One time</option><option value="trade_save">Weekly</option></select></label>
+<label>Amount<button type="button" id="max-load">Max</button><input name="amount" type="number" min="1" placeholder="Amount" required></label></div>
+<div class="trade-label"><span>Travel time</span><b id="route-duration"></b></div>
+<div class="trade-label"><span id="cost-label"></span><b id="route-cost"></b></div>
+<div class="trade-label"><span id="shipment-label"></span><b id="route-current"></b></div>
+<small id="export-balance" class="loss" aria-live="polite"></small>
+<div class="trade-save"><button class="primary" type="submit" disabled>Send now</button><button type="button" id="cancel-edit" hidden>Cancel</button></div>
+</div></div></form>
+{% else %}<p>No other towns are reachable.</p>{% endif %}
+</div></div>
+<div class="trade-compare">
+<div class="transfer-grid transfer-head">
+<div><strong>{{ focus.name }}</strong><span class="trade-stock"><small>Stored</small><small>/ week</small></span></div>
+<div><strong id="transfer-title">One-time transfer</strong><small id="transfer-period">Caravans</small></div>
+<div><strong id="destination-name">Destination</strong><span class="trade-stock"><small>Stored</small><small>/ week</small></span></div>
+</div>
+{% for key in resources %}
+<button type="button" class="transfer-grid" data-resource="{{ key }}" aria-describedby="flow-{{ loop.index }}" disabled>
+<span class="trade-stock"><b>{{ number((focus.stockpiles or {}).get(key,0)) }}</b>{{ delta(focus.net.get(key,0)) }}</span>
+<b class="transfer-out"></b><span class="transfer-good">{{ icon(key) }}{{ key }}</span><b class="transfer-in"></b>
+<span class="trade-stock"><b>&mdash;</b><small>&mdash;</small></span></button>
+{{ tooltip(key,loop.index) }}
+{% endfor %}
+</div>
+<details class="trade-extras" data-needs-town hidden><summary>Shipment details <span id="pair-count"></span> <span id="pair-cargo"></span></summary>
+{% for r in routes if focus.id in [r['from'],r.to] %}
+<div class="item" data-partner="{{ r.to if r['from']==focus.id else r['from'] }}" data-weekly>
+{{ index[r['from']].name }} &rarr; {{ index[r.to].name }} &middot; {{ r.amount }} {{ r.resource }}
+{% if r.fleet_id or r.per_voyage %}<button data-show="Merchant Fleets">Merchant Fleets</button>{% else %}
+<form method="post" action="{{ url_for('map_routes.province_queue_command',province_id=r['from']) }}">
+{{ order('trade_stop') }}<button name="route_id" value="{{ r._id }}">End route</button></form>{% endif %}</div>
+{% endfor %}
+{% for t in offers if focus.id in [t.origin,t.destination] %}
+<div data-partner="{{ t.destination if t.origin==focus.id else t.origin }}">{{ offer_card(t) }}</div>
+{% endfor %}
+{% for t in transit if focus.id in [t.origin,t.destination] %}
+<div class="item" data-partner="{{ t.destination if t.origin==focus.id else t.origin }}" data-cargo>
+<strong>{{ t.amount }} {{ t.resource }}</strong> · {{ t.weeks_left }}w left{% if t.ships %} · {{ t.ships }} at sea{% endif %}
+<small>{{ index[t.origin].name }} → {{ index[t.destination].name }}{% if t.deal_gold %} · {{ t.deal_gold }} gold{% endif %}</small>
+{% if t.blockaded %}<small class="loss">Blockaded · Build more warships at the sending port</small>{% elif t.blocked_by_siege %}<small class="loss">Waiting for siege to lift</small>{% elif t.threat %}<small class="{{ 'gain' if t.threat.guarded else 'loss' }}">{{ 'Guarded against' if t.threat.guarded else 'Raid expected from' }} {{ t.threat.name }}</small>{% endif %}
+</div>
+{% endfor %}
+</details>
+</section>
+{% include "trade_requests.html" %}
+{% include 'weekly_shipments.html' %}
+{% include 'merchant_fleets.html' %}
+<section data-section="Negotiations" data-count="{{ offers|length }}">
+{% for t in pending_bids %}<div class="item">Awaiting {{ t.receiver if index[t.origin].owned else t.sender }} · {{ t.resource }}<small>Reply due {{ day_label(t.due) }}</small></div>{% endfor %}
+<h2>Trade offers</h2>
+<small>Gold is paid at departure. Goods travel both ways and can be raided.</small>
+{% for t in offers %}
+{{ offer_card(t) }}{% else %}<p>No offers pending.</p>{% endfor %}
+</section>
+<section data-section="Agreements" data-count="{{ agreements|length }}"><h2>Weekly agreements</h2>
+{% if not agreements %}<p>No active agreements.</p>{% endif %}
+{% include 'trade_agreements.html' %}
+</section>
+<section data-section="Caravans" data-count="{{ transit|length }}">
+<div class="command-stats"><span>On the road<strong>{{ transit|length }} shipments</strong></span><span>At risk<strong class="{{ 'loss' if risk_routes }}">{{ risk_routes }} routes</strong></span><span>Recent raids<strong>{{ raids|length }} incidents</strong></span></div>
+{% macro shipment(t) %}
+{% set pid=t.path[t.step] %}
+<div class="command-row"><span>{{ index.get(t.origin,{}).get('name',t.origin) }} → {{ index.get(t.destination,{}).get('name',t.destination) }}
+<small>{{ t.amount }} {{ t.resource }} · {{ t.ships ~ ' ships' if t.ships else t.mounts ~ ' mounts' }}{% if t.deal_gold %} · {{ t.deal_gold }} gold{% endif %} · {{ t.weeks_left }}w remaining</small>
+{% if t.blocked_by_siege or t.blockaded %}<small class="loss">{{ 'Blockade' if t.blockaded else 'Waiting for siege to lift' }}</small>{% endif %}
+{% if t.threat %}<small class="{{ 'gain' if t.threat.guarded else 'loss' }}">{{ 'Guarded against' if t.threat.guarded else 'Raid expected from' }} {{ t.threat.name }} · {{ t.threat.guard }} guard vs {{ t.threat.power }} raid power</small>{% endif %}</span>
+<button data-locate="{{ pid }}">Locate ›</button>
+{% if index.get(t.origin,{}).owned and index.get(t.destination,{}).owned %}
+<button data-pair-from="{{ t.origin }}" data-pair-to="{{ t.destination }}">Manage route</button>
+{% elif index.get(t.origin,{}).owned or index.get(t.destination,{}).owned %}
+<button data-panel="trade" data-province="{{ t.origin if index[t.origin].owned else t.destination }}" data-tab="Agreements">Agreements ›</button>{% endif %}</div>
+{% endmacro %}
+{% if at_risk %}{% set danger=at_risk[0] %}{% set crossing=danger.threat.target if danger.threat and not danger.threat.guarded else danger.path[danger.step] %}
+<div class="command-card danger"><strong>{{ 'Raiding' if danger.threat and not danger.threat.guarded else 'Passage blocked' }} near {{ index.get(crossing,{}).get('name','the coast') }}</strong><small>{{ at_risk|length }} shipments at risk across your trade network.</small></div>
+<h2>At risk</h2>{% for t in at_risk %}{{ shipment(t) }}{% endfor %}{% endif %}
+<h2>Recent raids</h2>
+{% for report in raids %}<div class="command-row"><span>{{ report.message }}<small>{{ report.date }}</small></span></div>{% else %}<p>No raids reported.</p>{% endfor %}
+<h2>Other shipments</h2>{% for t in transit if t not in at_risk %}{{ shipment(t) }}{% else %}<p>No other shipments in transit.</p>{% endfor %}
+</section>

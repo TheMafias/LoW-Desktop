@@ -1,0 +1,8 @@
+{% for t in agreements %}<div class="item"><strong>{{ t.sender }} → {{ t.receiver }}</strong>
+<small>{{ index[t.origin].name }} to {{ index[t.destination].name }} · {{ t.amount }} {{ t.resource }} for {% for good,n in trade_terms.payments(t).items() %}{{ number(n) }} {{ good }}{{ ', ' if not loop.last }}{% endfor %}</small>
+<small>{% if t.per_voyage %}Per voyage · {{ 'Assigned to fleet' if t.fleet_id else 'Waiting for fleet assignment' }}{% else %}{{ trade_terms.remaining(t) }} shipments left{% endif %} · Expires {{ day_label(trade_terms.expiry(t)) }}</small>
+{% set partner=t.receiver if index[t.origin].owned else t.sender %}
+<small>{{ t.purpose }} · {{ t.standing or "Unproven" }} supplier</small>
+{% if t.successor %}<small class="gain">Renewal signed · {{ t.successor.duration }} weeks · {{ t.successor.amount }} {{ t.resource }} for {{ exchange(trade_terms.payments(t.successor)) }}</small>{% elif t.reviewed %}<small>Term reviewed · Check Negotiations for pending terms</small>{% endif %}
+{% if trade_terms.remaining(t) %}<small class="loss">Cancel early · −{{ t.penalty }} opinion with {{ partner }}</small>
+<form method="post" action="/api/trade/offers/{{ t._id }}" title="End this agreement early? House {{ partner }} will lose {{ t.penalty }} opinion of you."><button name="decision" value="cancel">End agreement</button></form>{% endif %}</div>{% endfor %}

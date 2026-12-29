@@ -1,0 +1,35 @@
+{% set stationed_here=p.soldiers+((p.foreign_units or [])|sum(attribute='count') if p.occupation and p.occupation.transferred_by else 0) %}
+
+{% if p.rebellion %}
+<button class="holding" data-panel="intrigue" data-court="{{ p.rebellion.court }}">{{ icon('intrigue') }}<span class="loss">{{ 'Rebellion' if p.rebellion.mobilizing else 'Threat to the throne' if p.royal_seat else 'House succession dispute' }}<small>Battle due {{ p.rebellion.due }} · Review plot</small></span>›</button>
+{% endif %}
+<div class="place settlement-info">
+{% if not p.owned %}<h2>{{ p.name }}</h2>{% endif %}
+{% if p.politics.rank %}<small>{{ p.politics.rank }} · {{ p.politics.region }}{% if p.politics.liege %} · Pays House {{ p.politics.liege }}{% endif %}</small>{% endif %}
+<small title="Entering {{ p.terrain }} costs {{ p.entry_cost }} movement points · {{ p.entry_cost }} weeks at speed 1">House {{ p.house }} · {{ 'Royal seat' if p.royal_seat else 'Warden seat' if p.warden_seat else 'House seat' if p.capital else p.terrain }}{% if p.capital %} · {{ p.terrain }}{% endif %} {% include "town_weather.html" %}</small>
+{% include 'terrain_facts.html' %}
+{% if p.owned %}
+<div class="town-gauges">
+<div class="{{ 'loss' if p.population>housing }}" title="Residents / housing capacity">
+<span>Population</span><meter aria-label="Population relative to housing" max="{{ [1,housing,p.population]|max }}" value="{{ p.population }}"></meter>
+<b>{{ number(p.population) }} / {{ number(housing) }}</b>
+</div>
+<div class="{{ 'loss' if labor.available<labor.jobs }}" title="Available workers / jobs">
+<span>Workers</span><meter aria-label="Share of jobs staffed" max="1" value="{{ labor.ratio }}"></meter>
+<b>{{ number(labor.available) }} / {{ number(labor.jobs) }}</b>
+</div>
+</div>
+<div class="pair"><span>{{ icon('military') }} {{ stationed_here }} soldiers</span><span class="{{ 'loss' if labor.ratio<1 }}">{{ number(labor.ratio*100) }}% staffed</span><span>{{ p.tax_rate }}% tax</span></div>
+{% else %}
+<div class="pair"><span>{{ icon('people') }} {{ number(p.population) }} people</span><span>{{ icon('military') }} {{ stationed_here }} soldiers</span></div>
+{% endif %}
+</div>
+{% if p.owned %}
+{% for h in houses if h.name in allied_visitors and p.id in allied_visitors[h.name].towns %}
+{% include 'withdraw.html' %}
+{% endfor %}
+{% if p.freezing_weeks %}<div class="item"><strong class="loss">Freezing · Week {{ p.freezing_weeks }}</strong><p>Heating is short {{ number(p.heating_shortfall) }} Wood. Growth has stopped. {% if p.freezing_deaths %}{{ number(p.freezing_deaths) }} residents froze this week.{% else %}Deaths begin in week 3.{% endif %}</p><button class="link" data-panel="trade" data-province="{{ p.id }}">Arrange supplies →</button></div>{% endif %}
+{% if p.hunger_weeks %}<div class="item"><strong class="loss">Starvation · Week {{ p.hunger_weeks }}</strong><p>Short by {{ number(p.food_shortfall) }} food this week. Growth has stopped. {% if p.starvation_deaths %}{{ number(p.starvation_deaths) }} residents died this week.{% else %}Deaths begin in week 3.{% endif %} Garrison desertions can begin in week 4.</p><button class="link" data-panel="trade" data-province="{{ p.id }}">Arrange supplies →</button></div>{% endif %}
+{% if p.siege or p.occupation %}{% include 'fortress.html' %}{% endif %}
+<div class="actions settlement-actions">{% for key,text in town_tabs %}<button data-panel="{{ key }}" data-inline-town aria-pressed="{{ 'true' if panel==key else 'false' }}" data-province="{{ p.id }}">{{ icon(key) }}{{ text }}</button>{% endfor %}</div>
+{% endif %}

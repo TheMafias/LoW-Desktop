@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="800" viewBox="0 0 1200 800">
+<defs>
+<pattern id="sea" width="72" height="24" patternUnits="userSpaceOnUse"><path d="M4 5q9 6 18 0t18 0m1 13q8 6 16 0t15 0" fill="none" stroke="#92bac1" opacity=".21"/></pattern>
+<pattern id="forest" width="30" height="33" patternUnits="userSpaceOnUse"><path d="M0 25 7 7 14 25H9V30H6V25ZM15 18 21 0 27 18H23V24H20V18Z" fill="#586e43" opacity=".44"/></pattern>
+<pattern id="hills" width="75" height="40" patternUnits="userSpaceOnUse"><path d="M3 35 21 13 26 18 37 3 64 36M23 32 33 15 48 31" fill="#72583f" fill-opacity=".19" stroke="#614c35" opacity=".69"/></pattern>
+<path id="isle" d="M175 174 431 74 721 126 956 101 1118 273 1082 562 967 706 789 682 394 724 283 697 152 582 89 326Z"/>
+<radialGradient id="land"><stop stop-color="#fff0bd"/><stop offset="1" stop-color="#c9ae79"/></radialGradient>
+<filter id="grain"><feTurbulence baseFrequency=".56" numOctaves="3" type="fractalNoise"/></filter>
+</defs>
+<rect width="1200" height="800" fill="#26485a"/><rect width="1200" height="800" fill="url(#sea)"/>
+<g fill="none" stroke="#9fc5c0" stroke-linejoin="round"><use xlink:href="#isle" stroke-width="41" opacity=".12"/><use xlink:href="#isle" stroke-width="19" opacity=".33"/><use xlink:href="#isle" fill="url(#land)" stroke="#e5cf93" stroke-width="6"/></g>
+<path d="M430 92 466 119 457 220 423 256 418 170ZM437 324Q512 290 584 333T715 345L680 393 454 380ZM493 565 538 606 493 688 438 692ZM665 145 724 157 748 289 710 277Z" fill="url(#forest)"/>
+<path d="M801 174 940 115 1071 270 987 265 910 205ZM758 477 848 448 991 455 1062 407 1069 534ZM850 670 908 606 979 630 957 685Z" fill="url(#hills)"/>
+<path d="M804 155Q710 143 731 236T660 351Q626 413 665 443T612 566T533 710M385 377Q486 363 506 421T657 459" stroke="#448da2" stroke-width="4" fill="none" opacity=".7"/>
+<g stroke="#957340" stroke-width="2" fill="none" stroke-dasharray="4 6"><path d="M268 219 233 450 318 607M572 196 592 416 572 618M911 238 915 410 877 597M233 450 592 416 915 410"/></g>
+<g fill="#f4dda1" transform="translate(1090 105)"><circle r="38" fill="none" stroke="#dbbf85"/><path d="M0-53 8-8 48 0 8 8 0 53 -8 8 -48 0 -8-8Z"/><path d="M0-53V0L8-8ZM0 53V0L-8 8Z" fill="#895c3d"/><text x="-7" y="-60" font-family="Georgia" font-size="18">N</text></g>
+<rect width="1200" height="800" opacity=".14" filter="url(#grain)"/>
+<rect x="14" y="14" width="1172" height="772" fill="none" stroke="#e6c888" stroke-width="2" opacity=".65"/>
+<text x="600" y="766" font-size="19" font-family="Georgia" letter-spacing="6" text-anchor="middle" fill="#edd5a1">THE THREE MARCHES</text>
+</svg>

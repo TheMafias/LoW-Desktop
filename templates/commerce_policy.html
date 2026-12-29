@@ -1,0 +1,23 @@
+<details class="trade-policies"><summary>Trade policies</summary>
+<small>Set access for each of your towns. House restrictions take precedence.</small>
+{% for focus in owned if focus.house==player.name and not focus.is_sea %}
+<details class="item"><summary>{{ focus.name }}</summary>
+{% set policy=focus.commercial or {} %}
+<h2>{{ focus.name }} · Commercial access</h2>
+<form method="post" action="/api/envoys">
+<input type="hidden" name="town" value="{{ focus.id }}">
+<label><input type="checkbox" name="trade" {{ 'checked' if policy.get('trade',true) }}> Allow foreign trade</label>
+<label><input type="checkbox" name="transit" {{ 'checked' if policy.get('transit',true) }}> Allow foreign transit</label>
+<button name="kind" value="policy">Save town policy</button></form>
+<h2>House {{ h.name }} · Exception</h2>
+{% set rule=policy.get('exceptions',{}).get(h.name,policy) %}
+{% set limits=regulations|selectattr("actor","equalto",focus.house)|selectattr("target","equalto",h.name)|list %}
+{% set bans=limits|map(attribute="kind")|list %}
+{% set embargo=regulations|selectattr("actor","equalto",h.name)|selectattr("target","equalto",focus.house)|selectattr("kind","equalto","embargo")|list %}
+<small>Trade {{ 'open' if rule.get('trade',true) and not embargo and 'embargo' not in bans and h.relation!='war' else 'closed' }} · Transit {{ 'open' if rule.get('transit',true) and 'transit' not in bans and h.relation!='war' else 'closed' }}</small>
+{% for r in limits %}<small class="loss">{{ r.kind|title }} blocked {{ r.good }}</small>{% endfor %}
+<form method="post" action="/api/envoys"><input type="hidden" name="town" value="{{ focus.id }}"><input type="hidden" name="target" value="{{ h.name }}"><input type="hidden" name="kind" value="policy">
+<label><input type="checkbox" name="trade" {{ 'checked' if rule.get('trade',true) }}> Allow trade</label>
+<label><input type="checkbox" name="transit" {{ 'checked' if rule.get('transit',true) }}> Allow transit</label>
+<div class="inline"><button>Save exception</button><button name="clear" value="1">Use defaults</button></div></form></details>
+{% endfor %}</details>

@@ -1,0 +1,46 @@
+{% macro payment(entry) %}
+<tr><th scope="row" colspan="2">{{ entry.label }}{% if controlled|length>1 %} · {{ entry.house }}{% endif %}</th>
+<td>{{ entry.date }}</td>{{ signed(entry.amount) }}</tr>
+{% endmacro %}
+<div class="house-flow treasury-flow" id="flow-house-gold" role="tooltip" hidden>
+<header>{{ icon('gold') }}<strong>Treasury · {{ number(treasury) }} gold</strong><small>{{ gold.year }} · Year to date</small></header>
+<div class="gold-summary">
+<div>Taxes<b>{{ number(gold.paid) }}</b></div>
+<div>Other income<b>{{ number(gold.other) }}</b></div>
+<div>Expenses<b class="{{ 'loss' if gold.spent }}">{{ number(gold.spent) }}</b></div>
+<div>Net change<b class="{{ 'loss' if gold.net<0 else 'gain' if gold.net>0 }}">{{ "{:+,.0f}".format(gold.net) if gold.net else '0' }}</b></div>
+</div>
+<div class="house-flow-list">
+{% if gold.warnings %}<p>{% for message in gold.warnings %}<strong class="loss">{{ message }}</strong><br>{% endfor %}
+Estimate includes taxes, recent feudal payments and scheduled trades.</p>{% endif %}
+<p>Soldier wages · <b>{{ number(gold.wages) }} gold/week</b><br>Gold per 100 soldiers · Tier 1 × 1 · Tier 2 × 4 · Tier 3 × 8<br>Each house rounds its total up once a week.<br>Unpaid troops desert · 5% per completely missed week, less for partial pay.<br>
+Next payment <b>{{ number(gold.due) }} gold</b>{% if gold.arrears %} · <strong class="loss">{{ number(gold.arrears) }} overdue</strong>{% endif %}</p>
+{% if player and player.rank %}<p>{{ player.rank }} · {{ player.region }}{% if player.liege %} · {{ player.dues|default(20) }}% to {{ player.liege }}{% endif %}. Feudal payments appear under other income and expenses. Settlement estimates are before transfers.</p>{% endif %}
+{% if gold.partial %}<p>Older save · Earlier transactions or tax receipts may be incomplete.</p>{% endif %}
+<table aria-label="Settlement taxes">
+<thead><tr><th scope="col">Settlement</th><th scope="col">Tax rate</th><th scope="col">Collected</th><th scope="col">Next week</th></tr></thead>
+<tbody>
+{% for row in gold.rows %}
+<tr><th scope="row">{{ row.name }}</th>
+<td>{{ row.rate ~ '%' if row.rate is not none else 'Former holding' }}</td>
+<td>{{ number(row.paid) if row.paid is not none else '—' }}</td>
+<td>{{ number(row.estimate) if row.estimate is not none else '—' }}</td></tr>
+{% endfor %}
+{% if gold.unitemized %}<tr><th colspan="2" scope="row">Prior collection · no breakdown</th><td>{{ number(gold.unitemized) }}</td><td>—</td></tr>{% endif %}
+</tbody>
+<tfoot><tr><th scope="row" colspan="2">Total taxes</th><td>{{ number(gold.paid) }}</td><td>{{ number(gold.estimate) }}</td></tr></tfoot>
+</table>
+<table aria-label="Treasury transactions">
+<thead><tr><th colspan="2" scope="col">Expenses and other income</th><th scope="col">Date</th><th scope="col">Gold</th></tr></thead>
+<tbody>
+{% for entry in gold.current %}{{ payment(entry) }}
+{% else %}<tr><td colspan="4" class="empty-book">No other transactions recorded this year.</td></tr>{% endfor %}
+{% if gold.previous %}
+<tr><th colspan="4" class="prior-months">Previous year · Excluded from this year’s totals</th></tr>
+{% for entry in gold.previous %}{{ payment(entry) }}{% endfor %}
+{% endif %}
+</tbody>
+</table>
+</div>
+<footer>Weekly taxes{% if gold.next_collection %} · Next collection {{ gold.next_collection }}{% endif %}<small hidden>Scroll for more entries</small></footer>
+</div>

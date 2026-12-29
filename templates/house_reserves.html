@@ -1,0 +1,43 @@
+{% macro signed(value) -%}
+<td class="{{ 'gain' if value>0 else 'loss' if value<0 else 'zero' }}">{{ "{:+,.0f}".format(value) if value else '0' }}</td>
+{%- endmacro %}
+{% macro row(label,stock,made,used,net,weeks=none) %}
+<tr{% if weeks is not none %} class="supply-critical"{% endif %}><th scope="row">{{ label }}{% if weeks is not none %}<small>{{ weeks ~ 'w left' if weeks else 'Depleted' }}</small>{% endif %}</th><td class="{{ 'loss' if stock<0 }}">{{ number(stock) }}</td>
+<td>{{ number(made) }}</td><td>{{ number(used) }}</td>{{ signed(net-made+used) }}{{ signed(net) }}</tr>
+{% endmacro %}
+{% include "treasury.html" %}
+{% for key in resources %}
+<div class="house-flow" id="flow-house-{{ loop.index }}" role="tooltip" hidden>
+<header>{{ icon(key) }}<strong>{{ key }}</strong><small>House reserves · Weekly estimate</small></header>
+{% for pid,raid in supply_snapshot.plunder.items() if index[pid].siege.attacker==player.name and raid.goods.get(key) %}
+<small>Field loot (outside town reserves) · {{ index[pid].name }} → {{ raid.town }} +{{ number(raid.goods[key]) }}</small>
+{% endfor %}
+<div class="house-flow-list">
+<table aria-label="{{ key }} by settlement">
+<thead><tr><th scope="col">Settlement</th><th scope="col">Stored</th><th scope="col">Produced</th><th scope="col">Consumed</th><th scope="col">Adjustments</th><th scope="col">Net / week</th></tr></thead>
+<tbody>
+{% for s in settlement_flows %}
+{{ row(s.name,s.stock.get(key,0),s.made.get(key,0),s.used.get(key,0),s.net.get(key,0),s.critical.get(key)) }}
+{% else %}<tr><td colspan="6">No settlements under your control.</td></tr>{% endfor %}
+</tbody>
+<tfoot>{{ row('House total',totals[key],production[key],use[key],balance[key]) }}</tfoot>
+</table>
+{% for s in settlement_flows if s.entries.get(key) %}
+<section class="reserve-changes"><strong>{{ s.name }}</strong>
+{% for label,n in s.entries[key] %}<div><span>{{ label }}</span>{{ delta(n) }}</div>{% endfor %}
+</section>
+{% endfor %}
+</div>
+<footer>Projected reserves · {{ number(totals[key]) }} → {{ number(totals[key]+balance[key]) }}<small hidden>Scroll for details</small></footer>
+</div>
+{% endfor %}
+
+<div class="house-flow" id="flow-house-units" role="tooltip" hidden>
+<header>{{ icon('military') }}<strong>{{ army }} soldiers</strong><small>{{ stationed }} at home · {{ away }} abroad · {{ army-stationed-away }} marching or besieging</small></header>
+<div class="house-flow-list"><table aria-label="Unit deployment">
+<thead><tr><th>Settlement or army</th><th>Deployment</th><th>Troops</th><th>Units</th></tr></thead>
+<tbody>{% for name,where,force in deployment %}
+<tr><th>{{ name }}</th><td>{{ where }}</td><td>{% for uid,n in force.items() if n %}{{ n }} × {{ units.get(uid,{}).get('name',uid) }}<br>{% endfor %}</td><td>{{ force.values()|sum }}</td></tr>
+{% else %}<tr><td colspan="4">No deployed troops</td></tr>{% endfor %}</tbody>
+<tfoot><tr><th colspan="3">House total</th><td>{{ army }}</td></tr></tfoot></table></div>
+<footer>Excludes troops in training.<small hidden>Scroll for more deployments</small></footer></div>

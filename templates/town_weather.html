@@ -1,0 +1,3 @@
+{% if p.global_temp is defined %}
+<b class="town-weather" style="--temp:{{ p.temperature|int }}" tabindex="0" aria-describedby="flow-weather">Local {{ p.temperature|int }}°</b>
+{% endif %}

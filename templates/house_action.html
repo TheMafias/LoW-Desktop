@@ -1,0 +1,10 @@
+{% macro action(h, endpoint, text, confirm='') %}
+<form action="{{ url_for('map_routes.house_' ~ endpoint,house_id=h.id) }}" method="post" {% if confirm %}title="{{ confirm }}"{% endif %}>
+{% if endpoint=='declare_war' %}
+<label>War reason<select required name="reason">
+{% for key,reason in h.war_options.items() %}<option value="{{ key }}">{{ reason }}</option>{% endfor %}
+</select></label>
+{% endif %}
+<button class="{{ 'danger' if endpoint=='declare_war' }}">{{ text }}</button>
+</form>
+{% endmacro %}

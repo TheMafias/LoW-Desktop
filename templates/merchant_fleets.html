@@ -1,0 +1,66 @@
+<section data-section="Merchant Fleets" data-count="{{ merchant_fleets|selectattr('home','equalto',focus.id)|list|length if focus else 0 }}">
+{% if not focus or not focus.owned or not focus.port %}
+<p>Select one of your completed ports to manage merchant fleets.</p>
+{% else %}
+<h2>Merchant Fleets · {{ focus.name }}</h2>
+<small>Assigned ships share their holds. Complete orders are carried per voyage; a fleet returns home before starting another voyage.</small>
+{% for f in merchant_fleets if f.home==focus.id %}
+<div class="command-card">
+<div class="pair"><strong>{{ f.name }}</strong><small>{{ f.status }}{% if f.paused %} · Paused{% endif %}</small></div>
+<div class="command-stats">
+<span>Ships<strong>{{ f.ships.values()|sum }}</strong></span>
+<span>Cargo<strong>{{ number(f.load) }} / {{ number(f.capacity) }}</strong></span>
+<span>Voyages<strong>{{ f.completed }}</strong></span></div>
+{% if f.voyage %}
+<small>Next stop: {{ index.get(f.voyage.target,{}).get('name',f.voyage.target) }}</small>
+{% for r in f.voyage.orders[f.voyage.index:] %}
+<small>→ {{ index.get(r.target,{}).get('name',r.target) }}</small>
+{% endfor %}
+<small>→ {{ focus.name }} (home)</small>
+{% endif %}
+{% for r in f.routes %}
+<div class="item"><strong>{{ index.get(r.target,{}).get('name',r.target) }} · {{ r.partner }}</strong>
+<small>Deliver: {% for g,n in r.out.items() %}{{ number(n) }} {{ g }}{{ ', ' if not loop.last }}{% else %}None{% endfor %}</small>
+<small>Collect: {% for g,n in r.back.items() %}{{ number(n) }} {{ g }}{{ ', ' if not loop.last }}{% else %}None{% endfor %}</small>
+{% if r.pay_home or r.pay_partner %}<small>Gold: {{ number(r.pay_home) }} paid / {{ number(r.pay_partner) }} received per voyage</small>{% endif %}
+{% if r.paused %}<small class="loss">Paused</small>{% endif %}
+{% if not f.voyage %}
+<form method="post" action="{{ origin }}">{{ order('merchant_fleet') }}<input type="hidden" name="fleet_id" value="{{ f._id }}"><input type="hidden" name="route_id" value="{{ r.id }}">
+<div class="inline"><button name="operation" value="route_pause">{{ 'Resume' if r.paused else 'Pause' }}</button><button name="operation" value="remove">Unassign</button></div></form>
+{% endif %}
+</div>
+{% else %}<p>No assigned routes.</p>{% endfor %}
+<form method="post" action="{{ origin }}">{{ order('merchant_fleet') }}<input type="hidden" name="fleet_id" value="{{ f._id }}">
+<div class="inline"><button name="operation" value="pause">{{ 'Resume fleet' if f.paused else 'Pause after return' }}</button>{% if not f.voyage %}<button name="operation" value="disband" class="danger">Disband fleet</button>{% endif %}</div></form>
+{% if not f.voyage %}
+<details><summary>Change composition</summary>
+<form method="post" action="{{ origin }}">{{ order('merchant_fleet') }}<input type="hidden" name="fleet_id" value="{{ f._id }}"><input type="hidden" name="operation" value="composition">
+<label>Fleet name<input name="name" maxlength="64" value="{{ f.name }}" required></label>
+{% for k in merchant_types %}<label>{{ ships[k].name }} · {{ ships[k].cargo }} cargo<input name="{{ k }}" type="number" min="0" max="{{ f.available[k] }}" value="{{ f.ships.get(k,0) }}" required></label>{% endfor %}
+<button>Save composition</button></form></details>
+{% set signed=agreements|selectattr('weekly')|list %}
+<details><summary>Assign a signed trade agreement</summary>
+<form method="post" action="{{ origin }}">{{ order('merchant_fleet') }}<input type="hidden" name="fleet_id" value="{{ f._id }}"><input type="hidden" name="operation" value="agreement">
+<label>Agreement<select name="agreement_id" required><option value="">Choose an agreement</option>
+{% for d in signed if focus.id in [d.origin,d.destination] and not d.fleet_id and not d.aid %}<option value="{{ d._id }}">{{ d.sender }} → {{ d.receiver }} · {{ d.amount }} {{ d.resource }}</option>{% endfor %}</select></label>
+<button>Assign per voyage</button></form></details>
+<details><summary>Assign an existing sea route</summary>
+<form method="post" action="{{ origin }}">{{ order('merchant_fleet') }}<input type="hidden" name="fleet_id" value="{{ f._id }}"><input type="hidden" name="operation" value="existing_route">
+<label>Route<select name="player_route_id" required><option value="">Choose a route</option>{% for r in routes if r['from']==focus.id and r.by_sea and not r.fleet_id %}<option value="{{ r._id }}">{{ index.get(r.to,{}).get('name',r.to) }} · {{ r.amount }} {{ r.resource }}</option>{% endfor %}</select></label>
+<button>Assign per voyage</button></form></details>
+<details><summary>Add domestic supply route</summary>
+<form method="post" action="{{ origin }}">{{ order('merchant_fleet') }}<input type="hidden" name="fleet_id" value="{{ f._id }}"><input type="hidden" name="operation" value="transfer">
+<label>Trading port<select name="target" required><option value="">Choose a port</option>{% for p in owned if p.house==focus.house and p.port and p.id!=focus.id %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<div class="inline"><label>Deliver<select name="out_good">{% for g in resources %}<option>{{ g }}</option>{% endfor %}</select></label><label>Amount per voyage<input type="number" name="out_amount" min="0" value="0" required></label></div>
+<div class="inline"><label>Collect<select name="back_good">{% for g in resources %}<option>{{ g }}</option>{% endfor %}</select></label><label>Amount per voyage<input type="number" name="back_amount" min="0" value="0" required></label></div>
+<button>Add route</button></form></details>
+{% endif %}
+</div>
+{% endfor %}
+<h2>Form a merchant fleet</h2>
+<form method="post" action="{{ origin }}">{{ order('merchant_fleet') }}<input type="hidden" name="operation" value="create">
+<label>Fleet name<input name="name" value="{{ focus.name }} Merchant Fleet" maxlength="64" required></label>
+{% for k in merchant_types %}<label>{{ ships[k].name }} · {{ fleet_free.get(k,0) }} available · {{ ships[k].cargo }} cargo<input type="number" name="{{ k }}" min="0" max="{{ fleet_free.get(k,0) }}" value="0" required></label>{% endfor %}
+<button class="primary" {% if not fleet_free.values()|sum %}disabled{% endif %}>Form fleet</button></form>
+{% endif %}
+</section>

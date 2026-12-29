@@ -1,0 +1,14 @@
+{% set s=a.supply %}
+<div class="supply-card">
+<h2>Army stores <em class="{{ 'gain' if s.supplied else 'loss' }}">{{ 'Next week · ready' if s.supplied else 'Next week · short '~s.short.values()|sum }}</em></h2>
+{% include 'store_bars.html' %}
+{% if s.hungry %}<p class="loss">Insufficient food · 20% attrition from the second consecutive week.</p>{% endif %}
+{% if not s.stacks %}
+<form method="post" action="/api/armies/{{ a.id }}/supply">
+<label>Raid a border<select name="raid_target">
+<option value="">Stand down</option>
+{% for pid in supply_snapshot.graph.get(s.pid,[]) if pid in index and index[pid].house and index[pid].house!=s.owner and not index[pid].is_sea %}
+<option value="{{ pid }}" {{ 'selected' if s.raid_target==pid }}>{{ index[pid].name }} · {{ index[pid].house }}</option>
+{% endfor %}</select></label><button>Apply orders</button>
+<small>Raiding seizes production and passing cargo. The victim gains grounds for retaliation.</small></form>
+{% endif %}</div>

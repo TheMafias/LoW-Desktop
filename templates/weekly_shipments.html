@@ -1,0 +1,56 @@
+{% macro town(pid) -%}{{ index.get(pid,{}).get('name',pid) }}{%- endmacro %}
+<section data-section="Routes" data-count="{{ routes|length + agreements|length }}">
+{% for internal,heading in [(true,'Internal'),(false,'External')] %}
+{% set groups=trade_pairs|selectattr('internal','equalto',internal)|list %}
+<h2>{{ heading }} <em>{{ groups|length }} town pair{{ 's' if groups|length != 1 }}</em></h2>
+{% for pair in groups %}
+{% set a=index.get(pair.source,{}) %}
+{% set b=index.get(pair.dest,{}) %}
+{% set count=pair.routes|length + pair.contracts|length %}
+<details class="route-pair" data-route-pair="{{ [pair.source,pair.dest]|sort|join('|') }}">
+  <summary>
+    <span class="route-towns"><strong>{{ town(pair.source) }} {{ '⇄' if pair.contracts or pair.routes|selectattr('from','equalto',pair.dest)|list else '→' }} {{ town(pair.dest) }}</strong>
+    {% if not internal %}<small>House {{ b.house if a.owned else a.house }}</small>{% endif %}</span>
+    <span class="route-goods">
+    {% for r in pair.routes %}<span class="{{ 'loss' if r.blocked }}" title="{{ r.resource }} · {{ town(r['from']) }} → {{ town(r.to) }}">{{ icon(r.resource) }}{{ number(r.amount) }} {{ r.resource }}{% if r.blocked %} · Waiting{% endif %}</span>{% endfor %}
+    {% for t in pair.contracts %}<span>{{ icon(t.resource) }}{{ number(t.amount) }} {{ t.resource }} · Signed</span>{% endfor %}
+    </span>
+    <small>{{ count }} weekly</small>
+  </summary>
+  {% for r in pair.routes %}
+  {% set transport='sea' if r.by_sea else 'land' %}
+  {% set label=r.resource ~ ' per week from ' ~ town(r['from']) ~ ' to ' ~ town(r.to) %}
+  <div class="route-leg">
+    <div class="route-caption"><strong>{{ icon(r.resource) }}{{ r.resource }}</strong> {{ town(r['from']) }} → {{ town(r.to) }}
+      <small>{{ 'By sea' if r.by_sea else 'By land' }}</small></div>
+    {% if r.blocked %}<small class="loss">Waiting · {{ r.blocked }}</small>{% endif %}
+    {% if index.get(r['from'],{}).owned and index.get(r.to) %}
+    <form class="route-quick" method="post" action="{{ url_for('map_routes.province_queue_command',province_id=r['from']) }}">
+      {{ order('trade_save') }}
+      <input type="hidden" name="route_id" value="{{ r._id }}">
+      <input type="hidden" name="trade_to_id" value="{{ r.to }}">
+      <input type="hidden" name="resource" value="{{ r.resource }}">
+      <input type="hidden" name="transport" value="{{ transport }}">
+      <input aria-label="Adjust {{ label }}" type="range" min="1" max="{{ [100,2*r.amount]|max }}" value="{{ r.amount }}">
+      <input aria-label="{{ label }}" type="number" name="amount" min="1" step="1" required value="{{ r.amount }}">
+      <small>/ week</small>
+      <button type="submit" disabled>Save</button>
+      <button type="button" data-transport="{{ transport }}" data-edit-route="{{ r._id }}" data-from="{{ r['from'] }}" data-to="{{ r.to }}" data-good="{{ r.resource }}" data-amount="{{ r.amount }}">Edit</button>
+    </form>
+    {% else %}{{ route_card(r) }}{% endif %}
+  </div>
+  {% endfor %}
+  {% for t in pair.contracts %}
+  <div class="route-leg">
+    <strong>{{ town(t.origin) }} → {{ town(t.destination) }}</strong>
+    <small>{{ number(t.amount) }} {{ t.resource }} for {{ exchange(trade_terms.payments(t)) }} per week · {{ trade_terms.remaining(t) }} shipments left</small>
+  </div>
+  {% endfor %}
+  <div class="route-links">
+    {% if pair.routes and a.owned and b %}<button type="button" data-pair-from="{{ pair.source }}" data-pair-to="{{ pair.dest }}">Manage shipments ›</button>{% endif %}
+    {% if pair.contracts %}<button type="button" data-show="Agreements">View agreements ›</button>{% endif %}
+  </div>
+</details>
+{% else %}<small>No {{ heading|lower }} weekly shipments.</small>{% endfor %}
+{% endfor %}
+</section>

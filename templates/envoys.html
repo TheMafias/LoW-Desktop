@@ -1,0 +1,76 @@
+{% macro target(name) %}<input type="hidden" name="target" value="{{ name }}">{% endmacro %}
+{% macro goods(gold=false) %}<label>Resource<select name="good">{% if gold %}<option>Gold</option>{% endif %}{% for g in resources %}<option>{{ g }}</option>{% endfor %}</select></label>{% endmacro %}
+{% macro restriction() %}<label>Block<select name="restriction">{% for k,v in accords.PENALTIES.items() %}<option value="{{ k }}">{{ k|title }} · −{{ v }}</option>{% endfor %}</select></label>
+{{ goods() }}<small>Resource applies only to imports and exports. Blocking trade grants grounds for retaliation.</small>{% endmacro %}
+{% set pact=accords.bond(player.name,h.name) %}
+
+{% if not house_tab or house_tab=='Economy' %}
+{% if not house_tab %}<details class="item"><summary>Economy</summary>{% endif %}
+
+{% for r in regulations if r.actor in (player.name,h.name) and r.target in (player.name,h.name) %}
+<small class="loss">{{ r.actor }} blocks {{ r.kind }} {{ r.good }} against {{ r.target }}</small>
+{% if r.actor==player.name %}<form action="/api/envoys" method="post">{{ target(h.name) }}<input type="hidden" name="restriction" value="{{ r.kind }}"><input type="hidden" name="good" value="{{ r.good }}"><input type="hidden" name="lift" value="1"><button name="kind" value="restrict">Lift restriction</button></form>{% endif %}
+{% else %}<small>No house restrictions</small>{% endfor %}
+<details><summary>Restrict commerce</summary><form action="/api/envoys" method="post">{{ target(h.name) }}{{ restriction() }}<button name="kind" value="restrict">Impose restriction</button></form></details>
+{% if h.relation!='war' %}
+<details><summary>Aid and subsidies</summary>
+<form method="post" action="/api/envoys">{{ target(h.name) }}
+<div class="inline">{{ goods(true) }}<label>Amount<input name="amount" type="number" min="1" value="100"></label></div>
+<label>Receive aid in<select name="town">{% for p in owned %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<button name="kind" value="aid">Request one-time aid</button>
+<label>Subsidy duration in weeks<input type="number" name="duration" value="13" min="10" max="52"></label><button name="kind" value="subsidy">Send weekly subsidy</button></form>
+{% for r in assistance if r.actor==player.name and r.recipient==h.name and not r.reparations %}<form action="/api/envoys" method="post"><input type="hidden" name="key" value="{{ r._id }}"><button name="kind" value="withdraw">Stop {{ r.amount }} {{ r.good }} per week</button></form>{% endfor %}</details>
+<details><summary>Third-party restrictions</summary><form action="/api/envoys" method="post">{{ target(h.name) }}
+<label>Against<select name="third">{% for other in houses if other.name not in (player.name,h.name) %}<option>{{ other.name }}</option>{% endfor %}</select></label>
+{{ restriction() }}<button name="kind" value="pressure">Request compliance</button>
+{% if authority(player.name,h.name) %}<button name="kind" value="order">Issue binding order</button>{% endif %}</form></details>
+{% endif %}
+{% if not house_tab %}</details>{% endif %}
+{% endif %}
+{% if h.relation!='war' %}
+{% if not house_tab %}<details class="item"><summary>Military</summary>{% endif %}
+{% if not house_tab or house_tab=='Politics' %}
+<details><summary>Marriage agreement</summary>
+{% if pact %}<small>Marriage · {{ pact.pact|title }} {{ 'pact' if pact.pact!='political' }}</small>
+{% else %}<form method="post" action="/api/envoys">{{ target(h.name) }}
+<label>Marriage terms<select name="pact">{% for k in ('political','defensive','offensive','mutual') %}<option value="{{ k }}">{{ k|title }}</option>{% endfor %}</select></label>
+<button name="kind" value="marriage">Propose marriage</button></form>{% endif %}
+</details>
+{% endif %}
+{% if not house_tab or house_tab=='Military' %}
+{% if h.holdings and not h.comrade %}
+<details class="declaration"><summary>Declare war · reasons and terms</summary>
+{% if pact or h.relation=='ally' or accords.access(player.name,h.name) or accords.access(h.name,player.name) %}<p class="loss">War ends military access. Breaking a marriage pact costs 50 opinion. Marriage continues.</p>{% endif %}
+{% for cause,r in h.reactions.items() %}<details><summary>{{ h.war_options[cause] }} {{ '· Approved by ' ~ r.issuer if r.issuer }}</summary>
+<small>{{ 'Unrestricted annexation' if cause in ('land','writ') else 'Taking land beyond claims damages relations.' }}</small>
+{% for pid in r.claimed %}<small>Claim · {{ index[pid].name }}</small>{% endfor %}
+{% if h.name in r.effects %}<div class="pair">{{ h.name }} <span class="loss">{{ r.effects[h.name] }}</span></div>{% endif %}
+{% set others = r.effects|length - (1 if h.name in r.effects else 0) %}
+{% if others %}<details {{ 'open' if others <= 4 }}><summary>Other houses losing opinion · {{ others }}</summary>
+{% for name,impact in r.effects|dictsort(by='value') if name != h.name %}<div class="pair">{{ name }} <span class="loss">{{ impact }}</span></div>{% endfor %}
+</details>{% endif %}
+{% for lord in houses if lord.name!=h.name and authority(lord.name,player.name) and not r.issuer %}
+<form method="post" action="/api/envoys">{{ target(lord.name) }}<input type="hidden" name="third" value="{{ h.name }}"><input type="hidden" name="cause" value="{{ cause }}"><label>Objective<input name="objective" maxlength="120" value="{{ h.war_options[cause] }}"></label><button name="kind" value="authorize">Ask {{ lord.name }} for authorization</button></form>{% endfor %}
+</details>{% endfor %}
+{{ action(h,'declare_war','Declare war on ' ~ h.name,'Declare war on House ' ~ h.name ~ '?') }}</details>
+{% endif %}
+<details><summary>Access and military assistance</summary>
+{% if accords.access(player.name,h.name) %}<small>Military access granted by {{ h.name }}</small>{% else %}
+<form method="post" action="/api/envoys">{{ target(h.name) }}<button name="kind" value="access">Request military access</button></form>{% endif %}
+<form method="post" action="/api/envoys">{{ target(h.name) }}
+{% set granted=passages|selectattr('host','equalto',player.name)|selectattr('guest','equalto',h.name)|list %}
+{% if granted %}<input type="hidden" name="lift" value="1">{% endif %}<button name="kind" value="passage">{{ 'Revoke' if granted else 'Grant' }} passage through our lands</button></form>
+{% for w in public_wars if h.name in (w.house,w.target_house) and player.name not in (w.house,w.target_house) %}
+{% set enemy=w.target_house if h.name==w.house else w.house %}
+<form action="/api/envoys" method="post" title="Join {{ h.name }} against {{ enemy }}?">{{ target(h.name) }}<input type="hidden" name="third" value="{{ enemy }}"><button name="kind" value="join">Join {{ 'offense' if w.house==h.name else 'defense' }} against {{ enemy }}</button></form>{% endfor %}
+{% for w in active_wars %}<details><summary>Seek help against {{ w.target_house }}</summary>
+<form method="post" action="/api/envoys">{{ target(h.name) }}<input type="hidden" name="third" value="{{ w.target_house }}">
+<div class="inline">{{ goods(true) }}<label>Payment<input type="number" name="amount" min="0" value="0"></label></div>
+<label><input type="checkbox" name="weekly"> Each week of service</label>
+<label>Promise territory<select name="promise"><option value="">None</option>{% for p in provinces if not p.is_sea and p.house==w.target_house %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<button name="kind" value="assist">Offer terms for assistance</button></form>
+<form method="post" action="/api/envoys">{{ target(h.name) }}<input type="hidden" name="third" value="{{ w.target_house }}"><button name="kind" value="call">Invoke binding call</button></form></details>{% endfor %}
+</details>
+{% endif %}
+{% if not house_tab %}</details>{% endif %}
+{% endif %}

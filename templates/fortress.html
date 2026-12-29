@@ -1,0 +1,79 @@
+{% set level=p.get('walls',0) %}
+{% if level %}<small>Condition {{ p.get('wall_condition',100)|round(2) }}% · Ranged +{{ wall_bonus(p,true)|round(2) }}% · Weekly upkeep {% for k,n in wall_maintenance[level].items() %}{{ n }} {{ k }} {% endfor %}</small>{% endif %}
+{% set s=p.siege %}
+<div class="fortress">
+{% if p.occupation %}
+<h2>Occupied by {{ p.house }}</h2>
+<small>Original house · {{ p.occupation.original }}</small>
+{% if p.occupation.transferred_by %}
+{% set guard,force=accords.occupation_guard(p) %}
+<small>Handed over by {{ p.occupation.transferred_by }} · {{ guard ~ ' holds the town with ' ~ (force.values()|sum) ~ ' units' if force else 'No garrison remaining' }}</small>
+{% endif %}
+<meter aria-label="Occupation progress" max="{{ hold_weeks }}" value="{{ p.occupation.weeks }}"></meter>
+{% set scope=accords.acquisition_terms(p.house,p.occupation.original,p.id) %}
+<small>{{ p.occupation.weeks }} / {{ hold_weeks }} weeks · {{ scope.reason }} · {{ 'Claimed' if scope.covered else 'Unclaimed' }}</small>
+<small>Garrison the town to keep control. A siege pauses progress. Peace returns it unless ceded or conquered.</small>
+{% if scope.promise %}<small>Promised to House {{ scope.promise }}</small>{% endif %}
+{% if scope.exceeds %}<p class="loss">Beyond war aims · House {{ scope.recipient }} can annex this town for −{{ accords.OVERREACH }} opinion with {{ scope.affected|join(', ') }}.</p>{% endif %}
+{% if p.owned and not s %}
+{% if p.occupation.weeks>=hold_weeks %}
+<form method="post" action="/api/envoys" title="Annex {{ p.name }} permanently for House {{ scope.recipient }}?{% if scope.exceeds %} This costs {{ accords.OVERREACH }} opinion with {{ scope.affected|join(', ') }}.{% endif %}"><input type="hidden" name="town" value="{{ p.id }}"><button class="danger" name="kind" value="conquer">Conquer{{ ' beyond war aims' if scope.exceeds }}</button></form>
+{% endif %}
+{% set partners=accords.occupation_partners(p.house,p.occupation.original) %}
+{% if partners %}
+<details><summary>Transfer occupation</summary>
+<small>Hand over control and progress. Your troops stay under your command and can hold the town for your partner. This does not annex the town.</small>
+<form method="post" action="/api/envoys" title="Transfer control of {{ p.name }} to the selected house? They will decide whether to conquer it.">
+<input type="hidden" name="town" value="{{ p.id }}">
+<label>House on your side<select required name="target">{% for name in partners %}<option value="{{ name }}">{{ name }}</option>{% endfor %}</select></label>
+<button name="kind" value="handover">Transfer occupation</button></form></details>
+{% endif %}
+{% endif %}
+{% endif %}
+<h2>{{ walls[level][0] }} <em>+{{ wall_bonus(p)|round(2) }}% defense</em></h2>
+{% if s %}
+{% set besieger=banners.get(s.army) %}
+<h2 class="loss">Siege · {{ s.weeks }}w elapsed</h2>
+{% set camp=namespace(total=0) %}
+{% for key,house in siege_members(s).items() if key in banners %}
+{% set unit=banners[key] %}{% set count=unit.force.values()|sum %}
+{% set camp.total=camp.total+count %}
+<button type="button" class="holding" data-army="{{ key }}"><span>{{ unit.name }}<small>{{ house }} · {{ 'Siege leader' if key==s.army else 'Supporting' }}</small></span><b>{{ count }} ›</b></button>
+{% if unit.own %}<form method="post" action="/api/armies/{{ key }}/halt"><button>Withdraw {{ unit.name }}</button></form>{% endif %}
+{% endfor %}
+<div class="line">Combined force <b>{{ camp.total }} attackers</b></div>
+{% if siege_members(s)|length>1 %}<small>{{ s.attacker }} directs assaults, receives loot and takes control on victory.</small>{% endif %}
+<div class="line">{{ p.house }} <b>{{ p.soldiers }} defenders</b></div>
+<meter aria-label="Wall strength" value="{{ wall_bonus(p) }}" max="{{ wall_defense[level] }}"></meter>
+<small>{{ 'Walls breached' if not wall_bonus(p) else 'Only supplied siege crews bombard' }} · Production seized · Caravans blocked.</small>
+{% if p.owned or (besieger and besieger.own) %}
+{% set raid=supply_snapshot.plunder.get(p.id) %}
+{% if raid %}
+<details open><summary>Weekly loot → {{ raid.town }}</summary>
+{% for good,n in raid.goods.items() %}<div class="pair"><span>{{ icon(good) }} {{ good }}</span><b class="{{ 'loss' if p.owned else 'gain' }}">{{ '−' if p.owned else '+' }}{{ number(n) }}</b></div>{% else %}<small>No output this week.</small>{% endfor %}
+</details>
+{% else %}<small>No output available to seize.</small>{% endif %}
+{% endif %}
+<small class="{{ 'loss' if s.hunger }}">{{ number([0,p.stockpiles.get('Food',0)]|max) }} food · {{ 'Surrender next week without food' if s.hunger else 'Surrender after two weeks empty' }}</small>
+{% if p.owned or (besieger and besieger.own) %}
+{% set move='sortie' if p.owned else 'assault' %}
+<form method="post" action="/api/fortress/{{ p.id }}">
+<button name="action" value="{{ move }}">{{ 'Cancel ' ~ move if s.get(move) else 'Send garrison out next week' if p.owned else 'Assault next week' }}</button>
+</form>
+{% if p.owned %}<small>A sortie fights in the open without defense bonuses. Defeat costs the town. March reinforcements here before fighting.</small>
+{% else %}
+
+<small>Supplied crews bombard automatically. An assault ends the siege. Your army still needs full rations.</small>
+{% endif %}
+{% endif %}
+{% elif p.wall_work %}
+<small>{{ walls[level+1][0] }} · {{ p.wall_work }}w remaining{% if not p.wall_funded and not p.prepaid_wall %} · Needs {% for k,n in wall_cost[level+1].items() %}{{ n }} {{ k }} {% endfor %} per week{% endif %}</small>
+{% elif p.owned and not p.occupation and level+1 < walls|length %}
+{% set next=walls[level+1] %}
+<form method="post" action="/api/fortress/{{ p.id }}">
+<small>{% for k,n in wall_cost[level+1].items() %}{{ n }} {{ k }} {% endfor %} / week · {{ next[3] }} weeks</small>
+<button name="action" value="build">Build {{ next[0] }} · +{{ wall_defense[level+1] }}% defense</button>
+</form>
+<small>Work pauses if the weekly materials are unavailable.</small>
+{% endif %}
+</div>

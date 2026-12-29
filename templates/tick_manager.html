@@ -1,0 +1,138 @@
+{% extends "layout.html" %}
+
+{% block title %}Tick Manager{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>Tick Manager</h1>
+        <p class="province-house">Select which ticks to run. All ticks are selected by default.</p>
+        <p><a class="map-btn" href="{{ url_for('map_routes.tick_log') }}">View Tick Log</a></p>
+    </header>
+
+    <p>The clock pauses here. Manual runs override the calendar schedule and advance the date by one week. Taxes run weekly. Annual reports run at New Year. Use the step button on the map for a normal week.</p>
+
+    <div class="province-card">
+        <form id="tick-manager-form" method="post">
+            <div class="tick-group">
+                <h2>Season Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="season" checked>
+                    Advance the global season: shift temperature offset and update all province temperatures
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Resource Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="resource" checked>
+                    Apply resource income to stockpiles
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Population Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="population" checked>
+                    Apply population growth
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Prosperity Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="prosperity" checked>
+                    Apply prosperity gain/loss and tax bases
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Building Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="building" checked>
+                    Process building construction and upgrades
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Military Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="military" checked>
+                    Process unit training
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Movement Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="movement" checked>
+                    Advance marching units along their routes
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Command Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="command" checked>
+                    Execute queued player commands
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Trade Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="trade" checked>
+                    Recalculate automatic trade outside your realm
+                </label>
+            </div>
+
+            <div class="tick-group">
+                <h2>Migration Tick</h2>
+                <label>
+                    <input type="checkbox" name="ticks" value="migration" checked>
+                    Recalculate migration routes for the next population tick
+                </label>
+            </div>
+
+            <button class="map-btn" type="submit"{% if job and job.status in ["queued", "running"] %} disabled{% endif %}>Run selected ticks</button>
+        </form>
+        <form method="post" action="{{ url_for('map_routes.reset_population_prosperity') }}">
+            <button class="map-btn" type="submit">Reset land population & prosperity</button>
+        </form>
+
+        <p id="tick-status" role="status" hidden>Resolving the turn and saving your world…</p>
+        {% if job %}
+        <h2>{{ job.game_date or "Tick run" }}</h2>
+        {% for alert in job.alerts %}<p>{{ alert }}</p>{% endfor %}
+        <p id="tick-run-status">Status: {{ job.status }}</p>
+        <p id="tick-run-error" class="empty-state"{% if not job.error %} style="display: none;"{% endif %}>Error: {{ job.error }}</p>
+        <h2>Tick results</h2>
+        <table class="province-resource-table" id="tick-results-table"{% if not job.results %} style="display: none;"{% endif %}>
+            <thead>
+                <tr>
+                    <th>Tick</th>
+                    <th>Status</th>
+                    <th>Message</th>
+                </tr>
+            </thead>
+            <tbody id="tick-results-body">
+                {% for result in job.results or [] %}
+                <tr>
+                    <td>{{ result.label }}</td>
+                    <td>{{ result.status }}</td>
+                    <td>{{ result.message }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+    </div>
+</section>
+
+<script>
+  document.getElementById("tick-manager-form").addEventListener("submit", event => {
+    document.getElementById("tick-status").hidden = false;
+    event.currentTarget.querySelector("button[type=submit]").disabled = true;
+  });
+</script>
+{% endblock %}

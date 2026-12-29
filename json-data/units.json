@@ -1,0 +1,366 @@
+{
+  "units": [
+    {
+      "id": "militia",
+      "name": "Militia",
+      "tier": 1,
+      "unit_type": "infantry",
+      "unit_size": 1,
+      "description": "Militia",
+      "hp_per_unit": 8,
+      "damage_per_unit": 2,
+      "damage_type": "piercing",
+      "resistance": null,
+      "movement_speed": 1,
+      "training_time_ticks": 1,
+      "training_cost": {
+        "food": 25
+      },
+      "prerequisite": null,
+      "upkeep": {
+        "food": 0.2
+      },
+      "batch_upkeep": {
+        "food": 20
+      },
+      "operations": {},
+      "siege_damage": 0,
+      "symbol": "\u25c6"
+    },
+    {
+      "id": "house_footman",
+      "name": "Footmen",
+      "tier": 2,
+      "unit_type": "infantry",
+      "unit_size": 1,
+      "description": "Footmen",
+      "hp_per_unit": 14,
+      "damage_per_unit": 4,
+      "damage_type": "slashing",
+      "resistance": {
+        "type": "piercing",
+        "value": 1
+      },
+      "movement_speed": 1,
+      "training_time_ticks": 7,
+      "training_cost": {
+        "metal": 56
+      },
+      "prerequisite": "militia",
+      "upkeep": {
+        "food": 0.2,
+        "metal": 0.04
+      },
+      "batch_upkeep": {
+        "food": 20,
+        "metal": 4
+      },
+      "operations": {},
+      "siege_damage": 0,
+      "symbol": "\u2694"
+    },
+    {
+      "id": "house_spearman",
+      "name": "Spearmen",
+      "tier": 2,
+      "unit_type": "infantry",
+      "unit_size": 1,
+      "description": "Spearmen",
+      "hp_per_unit": 16,
+      "damage_per_unit": 3,
+      "damage_type": "piercing",
+      "resistance": null,
+      "movement_speed": 1,
+      "training_time_ticks": 7,
+      "training_cost": {
+        "metal": 35,
+        "wood": 28
+      },
+      "prerequisite": "militia",
+      "upkeep": {
+        "food": 0.2,
+        "wood": 0.02,
+        "metal": 0.02
+      },
+      "batch_upkeep": {
+        "food": 20,
+        "wood": 2,
+        "metal": 2
+      },
+      "operations": {},
+      "siege_damage": 0,
+      "symbol": "\u2646"
+    },
+    {
+      "id": "house_archer",
+      "name": "Archers",
+      "tier": 2,
+      "unit_type": "ranged",
+      "unit_size": 1,
+      "description": "Archers",
+      "hp_per_unit": 10,
+      "damage_per_unit": 4,
+      "damage_type": "piercing",
+      "resistance": null,
+      "movement_speed": 1,
+      "training_time_ticks": 7,
+      "training_cost": {
+        "wood": 56,
+        "metal": 14
+      },
+      "prerequisite": "militia",
+      "upkeep": {
+        "food": 0.2,
+        "wood": 0.03,
+        "metal": 0.01
+      },
+      "batch_upkeep": {
+        "food": 20,
+        "wood": 3,
+        "metal": 1
+      },
+      "operations": {},
+      "siege_damage": 0,
+      "symbol": "\u27b6"
+    },
+    {
+      "id": "house_knight",
+      "name": "House Knights",
+      "tier": 3,
+      "unit_type": "infantry",
+      "unit_size": 1,
+      "description": "House Knights",
+      "hp_per_unit": 32,
+      "damage_per_unit": 7,
+      "damage_type": "slashing",
+      "resistance": {
+        "type": "piercing",
+        "value": 2
+      },
+      "movement_speed": 1,
+      "training_time_ticks": 32,
+      "training_cost": {
+        "metal": 140,
+        "tools": 35
+      },
+      "prerequisite": "house_footman",
+      "upkeep": {
+        "food": 0.2,
+        "metal": 0.08,
+        "tools": 0.02
+      },
+      "batch_upkeep": {
+        "food": 20,
+        "metal": 8,
+        "tools": 2
+      },
+      "operations": {},
+      "siege_damage": 0,
+      "symbol": "\u265c"
+    },
+    {
+      "id": "house_pikeman",
+      "name": "House Pikemen",
+      "tier": 3,
+      "unit_type": "infantry",
+      "unit_size": 1,
+      "description": "House Pikemen",
+      "hp_per_unit": 24,
+      "damage_per_unit": 5,
+      "damage_type": "piercing",
+      "resistance": null,
+      "movement_speed": 1,
+      "training_time_ticks": 32,
+      "training_cost": {
+        "metal": 100,
+        "wood": 70,
+        "tools": 28
+      },
+      "prerequisite": "house_spearman",
+      "upkeep": {
+        "food": 0.2,
+        "planks": 0.02,
+        "metal": 0.04,
+        "tools": 0.01
+      },
+      "batch_upkeep": {
+        "food": 20,
+        "planks": 2,
+        "metal": 4,
+        "tools": 1
+      },
+      "operations": {},
+      "siege_damage": 0,
+      "symbol": "\u265f"
+    },
+    {
+      "id": "longbowman",
+      "name": "Longbowmen",
+      "tier": 3,
+      "unit_type": "ranged",
+      "unit_size": 1,
+      "description": "Longbowmen",
+      "hp_per_unit": 14,
+      "damage_per_unit": 6,
+      "damage_type": "piercing",
+      "resistance": null,
+      "movement_speed": 1,
+      "training_time_ticks": 32,
+      "training_cost": {
+        "wood": 140,
+        "metal": 35,
+        "tools": 28
+      },
+      "prerequisite": "house_archer",
+      "upkeep": {
+        "food": 0.2,
+        "planks": 0.03,
+        "metal": 0.01,
+        "tools": 0.01
+      },
+      "batch_upkeep": {
+        "food": 20,
+        "planks": 3,
+        "metal": 1,
+        "tools": 1
+      },
+      "operations": {},
+      "siege_damage": 0,
+      "symbol": "\u27b7"
+    },
+    {
+      "id": "crossbowman",
+      "name": "Crossbowmen",
+      "tier": 3,
+      "unit_type": "ranged",
+      "unit_size": 1,
+      "description": "Crossbowmen",
+      "hp_per_unit": 10,
+      "damage_per_unit": 10,
+      "damage_type": "piercing",
+      "resistance": null,
+      "movement_speed": 1,
+      "training_time_ticks": 32,
+      "training_cost": {
+        "wood": 70,
+        "metal": 70,
+        "tools": 35
+      },
+      "prerequisite": "house_archer",
+      "upkeep": {
+        "food": 0.2,
+        "planks": 0.02,
+        "metal": 0.03,
+        "tools": 0.01
+      },
+      "batch_upkeep": {
+        "food": 20,
+        "planks": 2,
+        "metal": 3,
+        "tools": 1
+      },
+      "operations": {},
+      "siege_damage": 0,
+      "symbol": "\u271b"
+    },
+    {
+      "id": "ram",
+      "name": "Battering Ram Crew",
+      "tier": 2,
+      "unit_type": "support",
+      "unit_size": 1,
+      "description": "Battering Ram Crew",
+      "hp_per_unit": 6,
+      "damage_per_unit": 1,
+      "damage_type": "piercing",
+      "resistance": null,
+      "movement_speed": 1,
+      "training_time_ticks": 32,
+      "training_cost": {
+        "wood": 50,
+        "metal": 10
+      },
+      "prerequisite": "militia",
+      "upkeep": {
+        "food": 0.2
+      },
+      "batch_upkeep": {
+        "food": 20
+      },
+      "operations": {
+        "Wood": 8,
+        "Metal": 2
+      },
+      "siege_damage": 1,
+      "symbol": "\u25b0"
+    },
+    {
+      "id": "catapult",
+      "name": "Catapult Crew",
+      "tier": 2,
+      "unit_type": "support",
+      "unit_size": 1,
+      "description": "Catapult Crew",
+      "hp_per_unit": 6,
+      "damage_per_unit": 1,
+      "damage_type": "piercing",
+      "resistance": null,
+      "movement_speed": 0.75,
+      "training_time_ticks": 52,
+      "training_cost": {
+        "planks": 60,
+        "metal": 15,
+        "tools": 5
+      },
+      "prerequisite": "militia",
+      "upkeep": {
+        "food": 0.2
+      },
+      "batch_upkeep": {
+        "food": 20
+      },
+      "operations": {
+        "Stone": 10,
+        "Planks": 6,
+        "Metal": 2,
+        "Tools": 1
+      },
+      "siege_damage": 2,
+      "symbol": "\u2699"
+    },
+    {
+      "id": "trebuchet",
+      "name": "Trebuchet Crew",
+      "tier": 3,
+      "unit_type": "support",
+      "unit_size": 1,
+      "description": "Trebuchet Crew",
+      "hp_per_unit": 6,
+      "damage_per_unit": 1,
+      "damage_type": "piercing",
+      "resistance": null,
+      "movement_speed": 0.5,
+      "training_time_ticks": 104,
+      "training_cost": {
+        "planks": 100,
+        "metal": 25,
+        "tools": 17
+      },
+      "prerequisite": "catapult",
+      "upkeep": {
+        "food": 0.2
+      },
+      "batch_upkeep": {
+        "food": 20
+      },
+      "operations": {
+        "Stone": 20,
+        "Planks": 10,
+        "Metal": 4,
+        "Tools": 2
+      },
+      "siege_damage": 4,
+      "symbol": "\u2656"
+    }
+  ]
+}

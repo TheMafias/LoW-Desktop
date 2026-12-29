@@ -1,0 +1,13 @@
+{% macro invitation(t) %}{{ 'makes a counteroffer' if t.counter else 'wants to renew' if t.renewal else 'proposes new terms' if t.amends else 'wants to trade' }}{% endmacro %}
+{% macro offer_card(t) %}
+{% set partner=t.receiver if index[t.origin].owned else t.sender %}
+<button type="button" class="holding trade-invite" data-offer="{{ t._id }}" aria-haspopup="dialog">
+{{ icon('trade') }}<span>House {{ partner }} {{ invitation(t) }}<small>{{ t.amount }} {{ t.resource }} · {{ 'Emergency aid' if t.aid else 'Weekly' if t.weekly else 'One-time' }} · Reply by {{ day_label(t.expires) }}</small></span>›
+</button>
+{% endmacro %}
+{% macro exchange(items) %}{% for good,n in items.items() %}{{ number(n) }} {{ good }}{{ ', ' if not loop.last }}{% endfor %}{% endmacro %}
+{% macro payment_row(g='',n=1) %}
+<div class="payment-line"><input type="hidden" name="payment" value="{{ g }}">
+<label><span>{{ g }}</span><input type="number" name="quantity" min="1" step="1" value="{{ n }}" required></label>
+<button type="button" data-remove-payment aria-label="Remove {{ g }}">×</button></div>
+{% endmacro %}

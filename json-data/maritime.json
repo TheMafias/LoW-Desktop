@@ -1,0 +1,13 @@
+{
+  "bays":18, "offshore":12,
+  "reserve":1000, "regeneration":200, "catch":100, "cargo":300, "speed":1,
+  "capacity_per_tier":7, "yards_per_tier":1,
+  "ai":{"reserve_weeks":12,"food_weeks":26,"minimum_gain":10,"lookahead":52},
+  "ships":{
+    "fish":{"name":"Fishing boat","weeks":12,"gold":125,"materials":{"Wood":100,"Planks":80},"upkeep":{"Food":4,"Planks":2}},
+    "trade1":{"name":"Tier 1 trade ship","cargo":100,"weeks":16,"gold":200,"materials":{"Planks":320},"upkeep":{"Food":4,"Planks":2}},
+    "trade2":{"name":"Tier 2 trade ship","cargo":200,"weeks":32,"gold":500,"materials":{"Planks":640,"Metal":160},"upkeep":{"Food":7,"Planks":3,"Metal":1}},
+    "trade":{"name":"Tier 3 trade ship","cargo":300,"weeks":52,"gold":1000,"materials":{"Planks":1300,"Metal":312,"Tools":156},"upkeep":{"Food":10,"Planks":4,"Tools":1}},
+    "war":{"name":"Warship","weeks":104,"gold":750,"materials":{"Planks":320,"Metal":100,"Tools":104},"upkeep":{"Food":18,"Planks":8,"Metal":2,"Tools":2}}
+  }
+}

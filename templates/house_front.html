@@ -1,0 +1,15 @@
+<details class="item conflict" {% if docked %}data-war-tab="{{ 'peace' if h.terms or h.peace_by else 'overview' }}"{% endif %} data-front-id="{{ h.id }}" {% if h.peace_by==h.name or first_front %}open{% endif %}>
+<summary>{{ crest(h) }}<span>{{ h.name }}<small>{{ h.war_reason or 'War' }} · {{ h.front.weeks }} weeks</small></span>
+<strong class="{{ 'loss' if h.front.score<0 else 'gain' }}">{{ '%+d'|format(h.front.score) }}</strong></summary>
+{% if docked %}{% with w=h.front %}{% include 'front_reports.html' %}{% endwith %}{% endif %}
+{% include 'war_terms.html' %}
+<div class="peace-actions">
+
+{% if h.peace_by == h.name %}
+<p>Peace offered</p>
+{{ action(h,'offer_peace','Accept peace') }}{{ action(h,'break_alliance','Reject peace') }}
+{% elif h.peace_by %}<p>Awaiting a reply next week</p>{{ action(h,'break_alliance','Withdraw offer') }}
+{% elif h.retry %}<small>Peace talks reopen {{ h.retry }}</small>
+{% else %}{{ action(h,'offer_peace','Offer peace without demands') }}{% endif %}
+
+</div></details>

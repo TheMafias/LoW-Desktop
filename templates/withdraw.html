@@ -1,0 +1,18 @@
+{% set visit=allied_visitors.get(h.name) %}
+{% if visit %}
+<form action="/api/allies/{{ h.id }}/withdraw" method="post">
+<small>House {{ h.name }} · {{ visit.total }} visiting units stationed in your lands</small>
+<small>{% for pid,n in visit.towns.items() %}{{ index[pid].name }} ({{ n }}){{ ' · ' if not loop.last }}{% endfor %}</small>
+<button>Ask {{ h.name }} to withdraw all troops</button>
+</form>
+{% endif %}
+
+{% if visit %}
+{% for pid,n in visit.towns.items() %}
+{% set permitted=index[pid].get("supply_guests",{}).get(h.name)==index[pid].house %}
+<form action="/api/allies/{{ h.id }}/supplies/{{ pid }}" method="post">
+<small>{{ index[pid].name }} · {{ n }} units · Local upkeep only if their supply line fails</small>
+<button name="allow" value="{{ 0 if permitted else 1 }}">{{ 'Revoke supplies for' if permitted else 'Allow supplies for' }} {{ h.name }}</button>
+</form>
+{% endfor %}
+{% endif %}

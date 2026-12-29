@@ -1,0 +1,43 @@
+# Bundled Windows Python 3.11 and its installed packages (about 40 MB).
+# The Play *.cmd launchers need this folder, so it must be supplied separately.
+/runtime/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Release archives and build output
+/build/
+/dist/
+*.zip
+
+# Campaign saves, databases and logs. The game normally writes these to
+# %LOCALAPPDATA%\LoW; optional starter saves belong in /starter-campaigns/.
+*.low
+!/starter-campaigns/*.low
+*.low.bak
+*.damaged
+*.sqlite3
+*.sqlite3-*
+*.log
+*.tmp
+
+# Local secrets and settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Editors and operating systems
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store

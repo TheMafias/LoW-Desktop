@@ -1,0 +1,10 @@
+<strong>{{ b.upgrade.name }}</strong>
+<div class="flow-entry"><span>Workers available</span><b class="{{ 'loss' if spare<b.added_jobs else 'gain' }}">{{ number(spare) }} → {{ number(spare-b.added_jobs) }}</b></div>
+<div class="flow-entry"><span>Jobs</span><b>{{ number(labor.jobs) }} → {{ number(labor.jobs+b.added_jobs) }}</b></div>
+{% for title,rows in [('Building · ' ~ b.upgrade.building_time_ticks ~ ' weeks',b.construction),('Once complete',b.running)] %}
+<h4>{{ title }}</h4>
+<div class="upgrade-line"><span>Resource</span><span>{{ 'Build / wk' if loop.first else 'Upkeep / wk' }}</span><span>Town net / wk</span></div>
+{% for row in rows %}<div class="upgrade-line {{ 'gain' if row.ok else 'loss' }}"><span>{{ row.good }}</span><b>{{ row.old|default(0) }} → {{ row.charge }}</b><b>{{ '%+.0f'|format(row.before) }} → {{ '%+.0f'|format(row.net) }}</b></div>
+{% else %}<small>No change</small>{% endfor %}
+{% endfor %}
+<small>Red means insufficient supplies for construction or a weekly deficit after completion. Assumes current trade and weather.</small>

@@ -1,0 +1,80 @@
+{% set level=focus.get('walls',0) %}
+{% macro wall_card() %}
+<details class="building wall-card">
+<summary><span>{{ walls[level][0] if level else walls[1][0] }}
+<em>{% if level %}0 workers · {{ costs(wall_maintenance[level]) }} / wk{% else %}Town defenses{% endif %}{% if focus.wall_work %} · {{ focus.wall_work }}w left{% endif %}</em></span></summary>
+{% with p=focus %}{% include 'fortress.html' %}{% endwith %}
+</details>
+{% endmacro %}
+{% if flows.unmet_upkeep %}
+<details class="building"><summary>District upkeep shortage · {{ costs(flows.unmet_upkeep) }}</summary>
+{% for good,ratio in flows.operation.items() %}
+<small>{{ good }} · {{ flows.fallback.get(good) or ((ratio*100)|round|int|string ~ '% funded') }}</small>
+{% endfor %}
+<small>Unpaid upkeep reduces output this week. Missed costs do not accumulate.</small></details>
+{% endif %}
+<div class="build-columns">
+<section class="upgrade-column">
+<h2>Upgrade</h2>
+<div class="build-list">
+{% set show_defenses=(level or focus.wall_work) and not focus.siege %}
+{% for b in existing %}
+{% if show_defenses and loop.index0==wall_position %}{{ wall_card() }}{% endif %}
+{% set spec=catalog.get(b.name,{}) %}
+<details class="building" data-building="{{ b.name }}"><summary><span>{{ b.name }}
+<em>{{ number(spec.get('workforce_required',0)) }} workers · {{ costs(spec.upkeep)|title ~ ' / wk' if spec.upkeep else 'No upkeep' }}</em>
+{% if b.status!='finished' %}<em class="work-state">{{ b.status|title }} · {{ b.remaining_ticks|default('?') }}w · {{ 'Waiting' if flows.funding.get(b.name) else b.priority|default('Normal') }}</em>{% endif %}</span>
+{% if b.status=='finished' and not b.upgrade %}<small>Max</small>{% endif %}</summary>
+{{ building_info(catalog.get(b.name)) }}
+{% if catalog[b.name].get('class')=='port' and focus.port %}<button data-panel="military" data-province="{{ focus.id }}" data-tab="Port">Open shipyard →</button>{% endif %}
+{% if b.status in ('construction','upgrading') %}
+<form class="inline" method="post" action="{{ origin }}">{{ order('priority') }}<input type="hidden" name="building_name" value="{{ b.name }}">
+<label>Priority<select name="priority">{% for level in ['Critical','High','Normal','Paused'] %}<option {{ 'selected' if b.priority|default('Normal')==level }}>{{ level }}</option>{% endfor %}</select></label><button>Apply</button></form>
+{% if b.priority=='Paused' %}<small>Paused by you · No materials spent</small>{% endif %}{% endif %}
+{% if flows.funding.get(b.name) %}<p class="loss">Waiting · Need {% for good,n in flows.funding[b.name].items() %}{{ number(n) }} more {{ good }}{{ ' · ' if not loop.last }}{% endfor %}</p><small>No materials spent. Work resumes automatically when fully supplied.</small>{% endif %}
+{% if b.status!='finished' %}<small>{{ b.status|title }} · {{ b.remaining_ticks ~ ' weeks left' if b.remaining_ticks is defined else 'Started' }}</small>
+{% elif b.upgrade %}<form method="post" action="{{ origin }}">{{ order('build_upgrade') }}<input type="hidden" name="building_name" value="{{ b.name }}">
+<h2>After upgrade</h2>{{ building_info(b.upgrade) }}
+<small>Upgrade cost · {{ costs(b.upgrade.building_cost_per_tick) }} per week</small>
+<small class="{{ 'loss' if b.added_jobs>spare }}">{{ number(b.added_jobs) }} additional jobs</small><button class="upgrade-preview" aria-describedby="flow-upgrade-{{ loop.index }}">Upgrade · {{ b.upgrade.building_time_ticks }} weeks</button>
+<div id="flow-upgrade-{{ loop.index }}" class="flow-tip upgrade-tip" {% if b.lazy_preview %}data-preview="{{ b.name }}"{% endif %} role="tooltip" hidden>
+{% if b.lazy_preview %}Loading forecast...{% else %}{% include 'upgrade_tip.html' %}{% endif %}
+</div></form>{% else %}<p>Fully upgraded.</p>{% endif %}
+{% if b.status=='finished' %}
+<form method="post" action="{{ origin }}" title="Deconstruct {{ b.name }}? It will stop operating when the order starts. No materials will be returned.">
+{{ order('build_dismantle') }}<input type="hidden" name="building_name" value="{{ b.name }}">
+<button class="danger">Deconstruct · {{ b.demolition }} week{{ 's' if b.demolition!=1 }} · No refund</button>
+</form>{% endif %}</details>
+{% else %}{% if not show_defenses %}<p>No structures yet.</p>{% endif %}{% endfor %}
+{% if show_defenses and wall_position==existing|length %}{{ wall_card() }}{% endif %}
+</div>
+</section>
+<section class="new-column">
+<h2>Build</h2>
+<nav class="build-categories" aria-label="Building categories">
+{% for group in build_groups %}<button data-show="{{ group }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ group }}</button>{% endfor %}
+</nav>
+{% for group,classes in build_groups.items() %}
+<div class="build-list" data-section="{{ group }}" {% if not loop.first %}hidden{% endif %}>
+{% set show_wall=group=='Military' and not (level or focus.wall_work or focus.siege) %}
+{% for b in available if b['class'] in classes %}
+<details class="building" data-building="{{ b.name }}" {% if group=='Roads' %}open{% endif %}>
+<summary><span>{{ b.name }}<em>{{ number(b.workforce_required) }} workers · {{ b.building_time_ticks }} weeks</em></span></summary>
+{% if group=='Roads' %}
+<div class="line">Time to enter · {{ focus.terrain }}<b>{{ focus.entry_cost }} → {{ focus.entry_cost-1 }} weeks</b></div>
+<small>Build / week · {{ costs(b.building_cost_per_tick) }}</small>
+<small>Upkeep / week · {{ costs(b.upkeep) }}</small>
+<small>All land borders · Enemies benefit too.</small>
+{% if b.workforce_required>spare %}<small class="loss">Not enough workers for full staffing</small>{% endif %}
+{% else %}
+{{ building_info(b) }}
+<small>Construction · {{ costs(b.building_cost_per_tick) }} per week for {{ b.building_time_ticks }} weeks</small>
+<small class="{{ 'loss' if b.workforce_required>spare }}">{{ number(b.workforce_required) }} jobs{% if b.workforce_required>spare %} · Not enough workers for full output{% endif %}</small>
+{% endif %}
+<form action="{{ origin }}" method="post">{{ order('build_start') }}<button {% if group=='Roads' %}class="primary"{% endif %} name="building_name" value="{{ b.name }}">Build · {{ b.building_time_ticks }} weeks</button></form></details>
+{% else %}{% if not show_wall %}<p class="build-empty">No new {{ group|lower }} buildings available.</p>{% endif %}{% endfor %}
+{% if show_wall %}{{ wall_card() }}{% endif %}
+</div>
+{% endfor %}
+</section>
+</div>

@@ -1,0 +1,69 @@
+{% macro ruling(action, first, second, since, label, warning='') %}
+<form action="/api/crown/wars/{{ action }}" method="post" {% if warning %}title="{{ warning }}"{% endif %}>
+<input type="hidden" name="first" value="{{ first }}">
+<input type="hidden" name="second" value="{{ second }}">
+<input type="hidden" name="since" value="{{ since }}">
+<button class="{{ 'danger' if action=='refuse' }}">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% if pending_orders %}<p class="loss">A peace order awaits your reply.</p>{% endif %}
+{% if player.royal %}
+<p>Order both sides to stop or publicly justify one side’s war. Each war allows one ruling. Backing a house commits no troops.</p>
+{% endif %}
+{% for w in disputes|sort(attribute='response', reverse=true) %}
+{% set a=w.house %}{% set b=w.target_house %}
+<div class="item">
+<strong>{{ a }} vs {{ b }}</strong>
+<small>{{ w.aggressor }} · {{ reasons.get(w.reason, 'Conquest') }} · {{ day_label(w.since) }}</small>
+{% if w.response %}
+{% set other=b if player.name==a else a %}
+{% if w.edict.warden %}
+<p>Warden {{ w.edict.warden }} orders peace.</p>
+{{ ruling('obey',player.name,other,w.since,'Obey · End war') }}
+{{ ruling('refuse',player.name,other,w.since,'Refuse · −15 allegiance') }}
+{% else %}
+<p>The king orders peace. Refusal gives the king a reason to declare war on your house.</p>
+{{ ruling('obey',player.name,other,w.since,'Obey · End war') }}
+{{ ruling('refuse',player.name,other,w.since,'Refuse the king','Continue fighting and give the king grounds for war?') }}
+{% endif %}
+{% elif w.edict and w.edict.backed %}
+<p class="gain">The king backs {{ w.edict.backed }}.</p>
+{% elif w.edict %}
+{% for name,reply in w.edict.answers.items() if reply!='pending' %}<small>{{ name }} · {{ 'Refused the order' if reply=='refuse' else 'Agreed to peace' }}</small>{% endfor %}
+{% elif player.royal %}
+{{ ruling('peace',a,b,w.since,'Order peace','Demand peace from both houses? A refusal justifies war against the defiant house.') }}
+{% for side in (a,b) %}
+{{ ruling('back',side,b if side==a else a,w.since,'Back ' ~ side,'Publicly support ' ~ side ~ ' without joining this war?') }}
+{% endfor %}
+<details><summary>Expected allegiance changes</summary>
+{% for side,changes in w.opinions.items() %}
+<p>{{ 'Back ' ~ side if side else 'Order peace' }}<small>{{ changes }}</small></p>
+{% endfor %}
+<small>Unlisted houses are neutral. Authorizing a war costs 20 opinion with the target and 10 with its allies.</small>
+</details>
+{% endif %}
+</div>
+{% else %}<p>No wars between noble houses.</p>{% endfor %}
+{% if player.royal %}
+{% for h in subjects.values() if h.id in king.defiance|default({}) %}
+<button class="link" data-house-town="{{ h.profile_town or h.capital_province_id }}" data-house-tab="Military" data-declare>War justified against {{ h.name }} →</button>
+{% endfor %}
+{% if subjects|length>=2 %}
+<details>
+<summary>Authorize a future war</summary>
+<p>Grant a one-use war reason to a neutral house. The next war between them ends the authorization.</p>
+<form action="/api/crown/wars/authorize" method="post" title="Grant royal authorization and change allegiance across the kingdom?">
+{% for key,label in [('first','Support'),('second','Against')] %}
+<label>{{ label }}<select name="{{ key }}" required><option value="">Choose a house</option>
+{% for name in subjects %}<option value="{{ name }}">{{ name }}</option>{% endfor %}</select></label>
+{% endfor %}
+<small>+10 for the supported house, −10 for its rival. Other nobles gain or lose 5 according to their alliances and enemies, or remain neutral.</small>
+<button>Grant authorization</button>
+</form>
+</details>
+{% endif %}
+{% endif %}
+{% if writs %}<h2>Royal authorizations</h2>{% for a,b in writs %}<div class="item">{{ a }} against {{ b }}</div>{% endfor %}{% endif %}
+{% if not player.royal %}<p>Select royal authorization when declaring war. The Crown stays out of the fighting.</p>{% endif %}
+

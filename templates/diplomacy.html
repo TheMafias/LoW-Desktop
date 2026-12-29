@@ -1,0 +1,62 @@
+{% macro oath(h,regional=false,source="crown") %}
+{% set key="warden_allegiance" if regional else "allegiance" %}
+{% set score=h.get(key,h.allegiance) %}
+{% set id="flow-oath-" ~ source ~ "-" ~ key ~ "-" ~ h.id %}
+<span tabindex="0" class="oath-score {{ 'loss' if score<=25 else 'gain' if score>=65 }}" aria-describedby="{{ id }}">{{ score }} / 100</span>
+<div class="flow-tip oath-log" id="{{ id }}" role="tooltip" hidden>
+<strong>{{ h.name }} · {{ 'Warden' if regional else 'Crown' }} allegiance</strong>
+{% if regional and oaths and h.id in oaths %}{% set projection=oaths[h.id] %}
+<p>Natural target {{ projection.target }} · +{{ projection.gain }} every four weeks while at peace with your warden</p>
+{% for label,amount in projection.factors.items() %}<div class="pair">{{ label }} {{ delta(amount) }}</div>{% endfor %}
+{% endif %}
+<small>Recent changes</small>
+{% for entry in h.get(key ~ "_log",[])[:5] %}
+<div class="pair"><span>{{ entry.reason }}<small>{{ day_label(entry.turn) }}</small></span>{{ delta(entry.delta) }}</div>
+{% else %}<p>No recorded changes yet.</p>{% endfor %}
+</div>
+{% endmacro %}
+{% from 'house_action.html' import action %}
+<section data-section="Houses">
+<div class="house-directory">
+{% for h in houses|sort(attribute="name") if h.profile_town and h not in controlled %}
+{% set pending=petitions|selectattr("actor","equalto",h.name)|list %}
+<button data-house-town="{{ h.profile_town }}" data-house-tab="{{ 'Military' if h.relation=='war' else 'Politics' }}">
+{{ crest(h) }}<span>House {{ h.name }}<small>{{ 'Crown' if h.royal else h.rank or 'Noble house' }} · {{ index[h.profile_town].name }}</small></span>
+{% if h.relation=='war' %}<em class="loss">At war</em>{% elif pending %}<em>Envoy</em>{% elif h.warning==player.name %}<em>Mobilizing</em>{% endif %}›
+</button>
+{% else %}<p>No other houses hold land.</p>{% endfor %}
+</div>
+</section>
+{% include "war_room.html" %}
+{% if king %}
+{% if fealty %}{% include "fealty.html" %}{% endif %}
+<section data-section="Crown" data-count="{{ houses|selectattr('revolt_due')|list|length }}">
+<div class="place">
+<small>House {{ king.name }} · {{ index[king.capital_province_id].name if king.capital_province_id in index else 'No seat' }}</small>
+<h2>King {{ king.ruler_name }}</h2>
+{% if fealty %}<button class="link" data-panel="diplomacy" data-tab="Fealty">Legitimacy {{ king.legitimacy|default(75) }} / 100 · Fealty →</button>{% endif %}
+<div class="pair">Rebels <strong>{{ houses|selectattr('rebelling')|list|length }}</strong></div>
+</div>
+<p>Rebels must take the royal seat or eliminate the royal house to seize the throne.</p>
+{% if not player.royal %}<button data-panel="intrigue" data-tab="Realm" class="link">Prepare a claim in Intrigue → Realm</button>{% endif %}
+{% for d in directives %}<div class="item">Crown directive · {{ d.warden }} must enforce {{ d.restriction }} against {{ d.third }} in {{ d.subject }} lands.
+{% if d.warden==player.name %}<form action="/api/envoys" method="post"><input name="key" type="hidden" value="{{ d._id }}"><button name="kind" value="enforce">Order compliance</button></form>{% endif %}</div>{% endfor %}
+{% for r in mandates %}<small>{{ r.issuer }} authorized {{ r.actor }} against {{ r.target }} · {{ r.objective }}</small>{% endfor %}
+<h2>Kingdom wars <em>{{ disputes|default([])|length }} noble disputes</em></h2>
+{% include "royal_wars.html" %}
+<h2>Crown allegiance <em>Next review · {{ next_council }}</em></h2>
+{% for h in houses|selectattr('allegiance','defined')|sort(attribute='allegiance') if not h.royal and h.holdings %}
+<div class="item">
+<div class="pair">{{ crest(h) }}<strong>{{ h.name }}</strong>{{ oath(h) }}</div>
+{% if h.rank=="Minor lord" %}<div class="pair">Warden · {{ h.liege }} {{ oath(h,true) }}</div>{% endif %}
+{% if h.rebelling %}<small class="loss">In rebellion</small>
+{% elif h.revolt_due %}<small class="loss">Revolt due {{ day_label(h.revolt_due) }}</small>{% endif %}
+{% if player.royal and h.relation!='war' and h.allegiance<100 %}
+{% if h.grant_until|default(0)>today %}<small>Patronage available {{ day_label(h.grant_until) }}</small>
+{% else %}<form method="post" action="/api/crown/{{ h.id }}/grant"><button {% if player.treasury<75 %}disabled{% endif %}>Grant 75 gold · +30 allegiance</button></form>{% endif %}
+{% endif %}
+</div>
+{% endfor %}
+<p>Every four weeks, legitimacy below 50 and dues of 30% each cost 1 allegiance. Otherwise loyal wardens recover 1 up to 65. At {{ 35 if king.legitimacy|default(75)<50 else 20 if king.legitimacy|default(75)>=90 else 25 }} or lower, AI wardens give two weeks’ warning before revolting. Patronage cancels the warning.</p>
+</section>
+{% endif %}

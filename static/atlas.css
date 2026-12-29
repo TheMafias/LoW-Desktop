@@ -1,0 +1,875 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#ecca8b;--ivory:#f6ebd5;--line:#bca27839;--muted:#a5b4b9;--jade:#93d7b1;--deep:#0e1b25;--rail:84px;--side:clamp(292px,24vw,375px);--top:108px}
+body{margin:0;font:14px/1.45 "Segoe UI",sans-serif;background:var(--deep);color:var(--ivory);overflow:hidden}
+a,button{color:var(--gold);text-decoration:none;font:inherit;cursor:pointer}
+button{border:0;background:none;padding:0}
+button:hover,a:hover{color:white}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+[hidden]{display:none!important}
+.ico{display:inline-block;vertical-align:middle;width:22px;height:22px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+#atlas{height:100vh;display:grid;grid-template-rows:var(--top) minmax(0,1fr);grid-template-columns:var(--rail) minmax(0,1fr) var(--side)}
+#atlas.closed{grid-template-columns:var(--rail) minmax(0,1fr) 0px}
+#atlas.closed #panel{display:none}
+#gamebar{grid-column:1/-1;position:static;z-index:auto;padding:0 13px 0 0;gap:0;min-width:0;background:linear-gradient(#172c39,#0d1924);border-color:#9a835d;box-shadow:none}
+#live{display:contents}
+#gamebar #game-menu{width:52px;flex-shrink:0;height:100%}
+#gamebar #game-menu:hover,.stock:hover,.identity:hover{background:#ffffff09}
+#gamebar button:hover,#gamebar a:hover{text-decoration:none}
+#gamebar .identity,.house,.banner{display:flex;align-items:center;gap:11px;min-width:0;text-align:left;font:19px Georgia;color:var(--ivory)}
+#gamebar .identity{font-size:17px;padding:0 14px 0 3px;max-width:17vw;height:100%}
+.identity span,.house span,.banner span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.crest{background:linear-gradient(115deg,#fff3,transparent 45%,#0003),var(--tint);clip-path:polygon(0 0,50% 6%,100% 0,94% 68%,80% 85%,50% 100%,20% 85%,6% 68%);width:40px;height:46px;display:inline-grid;place-items:center;font:24px Georgia;text-shadow:0 2px 3px #0007;flex-shrink:0;object-fit:cover;color:#fff3d2}
+#gamebar .identity small,.house small,.banner small{display:block;font:12px/1.55 "Segoe UI",sans-serif;color:var(--muted);margin-top:3px}
+#stocks{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:1fr;flex:1;min-width:0;border-inline:1px solid var(--line);height:100%}
+#gamebar .stock{display:flex;align-items:center;justify-content:center;gap:5px;padding:2px;min-width:0;text-align:left;color:var(--ivory);font:600 14px/1.2 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+#gamebar .stock:nth-child(n+8){border-top:1px solid #bca27826}
+#gamebar .stock span{min-width:0;overflow:hidden}
+#gamebar .stock strong{font-weight:600}
+#gamebar .stock small{font:11px/1.25 "Segoe UI",sans-serif;color:var(--muted)}
+#gamebar .stock small:first-child{display:block}
+#gamebar .stock strong+small{margin-left:5px}
+#gamebar .stock .ico{color:#f2c982;width:18px;height:18px}
+#gamebar .Metal .ico,#gamebar .Slabs .ico,#gamebar .Metal-Ore .ico{color:#afc9df}
+#gamebar .Luxuries .ico{color:#d7b5e0}
+#gamebar .Planks .ico{color:#d49e73}
+#gamebar .Wood .ico,.gain,#gamebar .stock .gain{color:var(--jade)}
+#gamebar .Stone .ico,#gamebar .military .ico{color:#afc9df}
+#gamebar .Mounts .ico{color:#d49e73}
+#gamebar .people .ico{color:#d7c4dc}
+.loss,#gamebar .stock .loss,.danger{color:#f49682}
+#gamebar output:empty{display:none}
+#clock{margin:0 0 0 10px;display:grid;grid-template-columns:105px 91px 67px;gap:4px 5px}
+#clock .calendar{grid-row:1/3}
+#clock .rates{grid-row:2;grid-column:2/4}
+#clock button{height:28px;font-size:13px}
+#clock #play{min-width:0}
+#clock #step{padding:0 3px;white-space:nowrap}
+#clock .rates button{min-width:0;flex:1;height:22px;font-size:12px;padding:0}
+#rail{display:flex;flex-direction:column;justify-content:start;background:linear-gradient(90deg,#101f2b,#132430);border-right:1px solid #8d7855;overflow:auto;scrollbar-width:none}
+#rail button{flex:0 1 80px;min-height:52px;display:grid;position:relative;align-content:center;justify-items:center;gap:5px;color:#b5c5cd;font-size:12px}
+#rail button:last-child{margin-top:auto;border-top:1px solid var(--line)}
+#rail .ico{width:24px;height:24px}
+#rail button:hover{background:#29404c;color:white}
+#rail button[aria-pressed=true]{box-shadow:inset 3px 0 #ecc484;color:var(--gold);background:linear-gradient(90deg,#84613266,#95753b18)}
+#rail b{position:absolute;right:10px;top:7%;padding:1px 5px;font-size:11px;line-height:15px;border-radius:8px;color:white;background:#a74835}
+#chart{grid-area:2 / 2;position:relative;min-height:0;overflow:hidden;background:radial-gradient(ellipse,#304f5f 30%,#142d40)}
+#map-viewer-canvas{display:block;width:100%;height:100%;cursor:grab}
+#map-viewer-status,#modes,#reopen{position:absolute;box-shadow:0 4px 18px #06142170;background:#101e29f7;border:1px solid #aa9367a8;border-radius:5px}
+#map-viewer-status{top:18%;left:50%;transform:translateX(-50%);padding:12px 20px;text-align:center}
+#reopen{height:34px;width:34px;font:23px Georgia}
+#reopen{right:10px;top:12px}
+#modes{bottom:14px;display:flex;gap:3px;padding:4px;left:50%;transform:translateX(-50%);white-space:nowrap}
+#modes button{padding:7px 13px;font:14px Georgia;color:#ddd9c9;border-radius:3px}
+#modes button:hover{background:#213744}
+#modes button[aria-pressed=true]{background:#e3c286;color:#1c2530}
+.context-tooltip-popup{position:fixed;z-index:20;max-width:340px;pointer-events:none;padding:10px 14px;background:#09141eec;border:1px solid #978361;color:var(--ivory);border-radius:4px;font-size:13px}
+#panel{position:absolute;top:var(--top);bottom:0;right:0;width:var(--side);background:linear-gradient(155deg,#192d39 0%,#101e29 62%);border-left:1px solid #9a835d;display:flex;flex-direction:column;white-space:normal;font:14px/1.45 "Segoe UI",sans-serif;color:var(--ivory);box-shadow:-4px 0 15px #0a192133}
+.panel-head,.pair,.line,.quiet,.event,.holding,.inline,.stats span,summary,:is(#panel,#popups) h2{display:flex;align-items:center;gap:10px}
+.panel-head{padding:15px 18px;border-bottom:1px solid var(--line)}
+h1{font:23px Georgia;letter-spacing:.02em;margin:0;flex:1}
+:is(#panel,#popups) .panel-head button{font:23px/1 Georgia;padding:4px}
+.panel-body{padding:16px 18px 32px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#6b6b59 transparent;overflow-wrap:anywhere}
+:is(#panel,#popups) h2{margin:25px 0 10px;justify-content:space-between;font:600 11px "Segoe UI",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
+:is(#panel,#popups) .panel-body>h2:first-child{margin-top:0}
+:is(#panel,#popups) h2 em,:is(#panel,#popups) h2 button{font:12px "Segoe UI";text-transform:none;letter-spacing:normal}
+:is(#panel,#popups) small,:is(#panel,#popups) p,:is(#panel,#popups) em,:is(#panel,#popups) label{color:var(--muted);font-size:13px}
+:is(#panel,#popups) small{display:block;line-height:1.55}
+:is(#panel,#popups) .banner,:is(#panel,#popups) .place{padding:16px;width:100%;border-radius:4px;border:1px solid var(--line);background:radial-gradient(ellipse at top right,#60513e60,transparent 70%),#14202b}
+:is(#panel,#popups) .banner{overflow-wrap:anywhere;color:var(--ivory);font:20px Georgia}
+:is(#panel,#popups) .banner span,:is(#panel,#popups) .house span{flex:1}
+:is(#panel,#popups) .banner small{margin:0 0 4px;color:var(--gold)}
+:is(#panel,#popups) .banner .crest{width:47px;height:55px}
+:is(#panel,#popups) .place h2{font:26px Georgia;text-transform:none;letter-spacing:.01em;margin:4px 0 12px;color:var(--ivory)}
+.pair{font-size:13px;justify-content:space-between}
+.pair .ico,.actions .ico{width:17px;height:17px;color:var(--gold)}
+:is(#panel,#popups) .holding,:is(#panel,#popups) .event,.quiet,.item,details,.line{padding:12px 0;width:100%;border-bottom:1px solid #9bbcd01e;text-align:left}
+:is(#panel,#popups) .holding,:is(#panel,#popups) .event{color:var(--ivory);white-space:normal}
+:is(#panel,#popups) span{max-width:none;white-space:normal}
+:is(#panel,#popups) button:hover,:is(#panel,#popups) a:hover{color:white;background-color:#ffffff0a}
+:is(#panel,#popups) .holding span:first-of-type{flex:1;font:16px Georgia}
+:is(#panel,#popups) .holding span:last-of-type{text-align:right;font-variant-numeric:tabular-nums}
+:is(#panel,#popups) .holding small{font:12px/1.6 "Segoe UI"}
+:is(#panel,#popups) .event .ico,.line .ico,.holding .ico{width:19px;height:19px;color:var(--gold)}
+:is(#panel,#popups) .event.alert .ico{color:#f09570}
+:is(#panel,#popups) .event.fresh:after{content:"";margin-left:auto;width:6px;height:6px;border-radius:50%;background:#eac580;flex-shrink:0}
+:is(#panel,#popups) .event small{font-size:12px;padding-top:4px}
+:is(#panel,#popups) .quiet{color:var(--muted);border:0}
+:is(#panel,#popups) .stats{display:grid;gap:4px;margin:14px 0}
+:is(#panel,#popups) .stats span,summary{justify-content:space-between}
+:is(#panel,#popups) .stats b,.line b,summary b{margin-left:auto;font-weight:500}
+summary{cursor:pointer}
+summary:before{content:"›";color:var(--gold)}
+details[open] summary:before{transform:rotate(90deg)}
+:is(#panel,#popups) summary small,:is(#panel,#popups) .line small{text-align:right;min-width:42px}
+:is(#panel,#popups) .gain{color:var(--jade)}
+:is(#panel,#popups) .loss{color:#f49682}
+:is(#panel,#popups) label{display:block;margin:10px 0 0}
+:is(#panel,#popups) select,:is(#panel,#popups) input{display:block;width:100%;min-width:0;margin-top:5px;padding:8px;border:1px solid #ffffff32;background:#0e1d27;border-radius:3px;font:14px "Segoe UI"}
+:is(#panel,#popups) .picker{margin:0 0 16px}
+:is(#panel,#popups) .picker select{font:17px Georgia;color:var(--ivory);padding:11px}
+:is(#panel,#popups) .inline{align-items:end}
+:is(#panel,#popups) .inline label{flex:1;min-width:0}
+:is(#panel,#popups) .inline button{flex:1.5}
+:is(#panel,#popups) .actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:17px 0}
+:is(#panel,#popups) .primary,:is(#panel,#popups) .actions button,:is(#panel,#popups) form button{display:block;text-align:center;border:1px solid #c7a77570;border-radius:3px;padding:8px;background:#c7a77512;color:var(--gold);font-size:14px}
+:is(#panel,#popups) form button{margin-top:8px;width:100%}
+:is(#panel,#popups) .actions button:hover,:is(#panel,#popups) form button:hover{background:#554730}
+:is(#panel,#popups) form button.danger{color:#ffac97;border-color:#af6658}
+:is(#panel,#popups) .link{display:block;padding:10px 0;text-align:left;width:100%}
+#menu{position:absolute;z-index:10;top:calc(var(--top) - 4px);left:9px;width:232px;background:#0f1d27;box-shadow:0 10px 36px #0008;padding:10px;border:1px solid #ad936a;border-radius:4px}
+#menu>*{display:block;padding:9px 12px;text-align:left;width:100%;overflow-wrap:anywhere}
+#menu a:hover,#menu button:hover{background:#253947}
+#panel:is([data-name=province],[data-inline-town]) .actions{margin:12px 0}
+:is(#panel,#popups) .province-fixed{flex:none;padding:5px 11px 0;max-height:55%;overflow:auto}
+@media(max-height:740px){:is(#panel,#popups) .province-fixed{padding-top:3px}}
+#panel[data-name="province"] .actions+h2{margin-top:14px}
+:is(#panel,#popups) .reserve{color:var(--ivory);padding:4px 0;font-variant-numeric:tabular-nums}
+@media(max-width:1420px){
+  #gamebar .stock strong+small{display:block;margin:0}
+  #gamebar .stock{font-size:13px}
+}
+@media(max-width:1200px){:root{--rail:72px;--side:284px}#gamebar .stock{font-size:13px;gap:4px}#gamebar .stock{text-align:center}#gamebar .stock small{font-size:10.5px}#gamebar .identity{font-size:15px;gap:6px;padding-right:6px}#gamebar .crest{width:30px;height:37px;font-size:18px}#gamebar #game-menu{width:37px}#gamebar .stock .ico{display:none}#gamebar{padding-right:6px}}
+@media(max-width:1000px){:root{--side:268px;--rail:65px}#rail button{font-size:11px}#gamebar .identity span{display:none}#gamebar .stock{padding:1px;font-size:12px}#gamebar #clock{grid-template-columns:92px 84px 61px;margin-left:4px}#clock .calendar{min-width:0;font-size:14px}#modes button{font-size:12px;padding:6px 7px}.panel-body{padding:12px}#stocks{padding:0 2px}}
+@media(max-height:685px){#rail button{gap:2px;min-height:45px}#rail .ico{width:19px;height:19px}}
+.estate-tabs{display:flex;margin:16px 0;gap:4px}
+:is(#panel,#popups) .estate-tabs button{flex:1;padding:9px 2px;border-bottom:2px solid var(--line);font-size:13px}
+:is(#panel,#popups) .estate-tabs [aria-pressed=true]{color:var(--gold);border-color:var(--gold);background:#e4c08312}
+:is(#panel,#popups) meter{display:block;width:100%;margin:7px 0;height:9px}
+:is(#panel,#popups) meter::-webkit-meter-bar{background:#0d171e;border:0}
+:is(#panel,#popups) meter::-webkit-meter-optimum-value{background:#8db9a4}
+:is(#panel,#popups) form button:disabled{opacity:.55;cursor:default}
+:is(#panel,#popups) [data-tax-base]{color:var(--gold)}
+:is(#panel,#popups) .force-row{display:flex;align-items:center;justify-content:space-between}
+:is(#panel,#popups) .force-row input{max-width:78px;margin:0}
+:is(#panel,#popups) #itinerary{color:var(--gold);font-size:13px}
+:is(#panel,#popups) .court-person{display:flex;gap:10px;align-items:center;min-width:0}
+:is(#panel,#popups) .court-person strong{font:18px Georgia;color:var(--ivory)}
+:is(#panel,#popups) .noble{width:44px;height:44px;flex:none}
+:is(#panel,#popups) .place .noble{width:60px;height:60px}
+:is(#panel,#popups) .place .court-person{margin-bottom:8px}
+:is(#panel,#popups) .place .court-person strong{font-size:22px}
+:is(#panel,#popups) .abilities span{display:grid;grid-template-columns:90px 1fr 18px;gap:8px}
+:is(#panel,#popups) .abilities meter{margin:0;height:11px}
+:is(#panel,#popups) .kin summary{justify-content:flex-start}
+:is(#panel,#popups) .kin.branch{margin-left:16px;padding-left:12px;border-left:1px solid var(--line)}
+:is(#panel,#popups) .kin form{margin-bottom:12px}
+#panel[data-name="dynasty"] .inline label{flex:2}
+#panel[data-name="dynasty"] .inline button{flex:1}
+:is(#panel,#popups) .kin .inline label{flex:2}
+:is(#panel,#popups) .kin .inline button{flex:1}
+:is(#panel,#popups) .link .ico{width:17px;height:17px;margin-right:4px}
+:is(#panel,#popups) .crisis{background:#40262980;border:1px solid #ae6759;border-radius:5px;padding:13px;margin-top:14px}
+:is(#panel,#popups) .crisis>strong{color:#ffc19d;font:20px Georgia}
+:is(#panel,#popups) .crisis p{margin:8px 0}
+:is(#panel,#popups) .crisis meter::-webkit-meter-optimum-value{background:#ed9778}
+:is(#panel,#popups) .loyalty .court-person{margin:12px 0}
+:is(#panel,#popups) .loyalty summary b{font-variant-numeric:tabular-nums}
+@media(max-height:735px){#rail button{min-height:41px;gap:2px}#rail .ico{width:18px;height:18px}}
+
+/* Keep navigation outside the scrolling part of the inspector. */
+:is(#panel,#popups) .panel-head{flex:none;padding:12px 16px}
+.panel-controls{flex:none;padding:10px 15px 0;background:#142632;border-bottom:1px solid var(--line)}
+:is(#panel,#popups) .panel-controls .picker{margin:0;font-size:12px}
+:is(#panel,#popups) .panel-controls select{padding:7px 9px;margin:3px 0 0;font:15px "Segoe UI",sans-serif}
+:is(#panel,#popups) .panel-controls .estate-tabs{margin:8px 0 0;gap:3px}
+:is(#panel,#popups) .panel-controls .estate-tabs:first-child{margin-top:0}
+:is(#panel,#popups) .panel-controls .estate-tabs button{white-space:nowrap;font-size:clamp(12px,1vw,14px);color:var(--muted);border-bottom-color:transparent}
+:is(#panel,#popups) .panel-controls .estate-tabs button[aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+:is(#panel,#popups) .panel-body{min-height:0;overscroll-behavior:contain;scrollbar-gutter:stable;padding:13px 15px 25px}
+:is(#panel,#popups) .panel-body section>h2:first-child{margin-top:4px}
+:is(#panel,#popups) details>summary{min-height:23px;gap:8px;line-height:1.3}
+:is(#panel,#popups) details>summary small{margin-left:auto}
+:is(#panel,#popups) details[open]>summary{color:var(--gold)}
+:is(#panel,#popups) details:not([open])>summary:before{transform:none}
+:is(#panel,#popups) details.building{padding:9px 0}
+:is(#panel,#popups) .building>small{padding-top:6px}
+:is(#panel,#popups) .diplomat summary{font-size:17px}
+:is(#panel,#popups) .diplomat summary small{text-align:left}
+:is(#panel,#popups) .pager{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
+:is(#panel,#popups) .pager button{padding:6px 9px;border:1px solid var(--line);border-radius:3px}
+:is(#panel,#popups) .pager button:disabled{opacity:.35;cursor:default}
+:is(#panel,#popups) .trade-note{border-left:2px solid var(--jade);padding:4px 10px;margin:0 0 15px;color:var(--muted);font-size:13px}
+@media(max-height:660px){:is(#panel,#popups) .panel-head{padding:7px 12px}.panel-controls{padding:6px 12px 0}:is(#panel,#popups) .panel-controls .estate-tabs{margin-top:3px}:is(#panel,#popups) .panel-controls .estate-tabs button{padding:6px 1px}}
+
+/* Settlement inspector */
+:is(#panel,#popups) .settlement-picker{display:grid;grid-template-columns:30px minmax(0,1fr) 30px;gap:5px;padding-bottom:9px}
+:is(#panel,#popups) .settlement-picker select{margin:0;font:17px Georgia;text-align:center;overflow:hidden;text-overflow:ellipsis}
+:is(#panel,#popups) .settlement-picker button{font:22px Georgia;border:1px solid var(--line);border-radius:4px}
+:is(#panel,#popups) .settlement-picker button:disabled{opacity:.3;cursor:default}
+:is(#panel,#popups) .settlement-info{padding:10px 12px;display:grid;gap:5px}
+:is(#panel,#popups) .settlement-actions{margin:9px 0;gap:4px}
+:is(#panel,#popups) .settlement-actions button{display:flex;align-items:center;justify-content:center;gap:5px;padding:5px 2px;font-size:13px}
+:is(#panel,#popups) .settlement-actions .ico{margin:0;width:15px;height:15px}
+:is(#panel,#popups) .reserve-head{display:grid;grid-template-columns:1fr auto 56px;padding:0 5px 4px;text-align:right;color:var(--muted);font-size:12px}
+:is(#panel,#popups) .reserve-head span:first-child{text-align:left}
+:is(#panel,#popups) .reserve{padding:5px;gap:7px;border-radius:3px}
+:is(#panel,#popups) .reserve b{font-weight:600}
+:is(#panel,#popups) .reserve small{min-width:49px;text-align:right}
+:is(#panel,#popups) .reserve:hover,:is(#panel,#popups) .reserve:focus-visible,:is(#panel,#popups) [data-account] summary:hover{background:#ecca8b15;color:var(--gold)}
+:is(#panel,#popups) [data-account] .ico{width:17px;height:17px;color:var(--gold)}
+:is(#panel,#popups) [data-account][open]+.flow-tip+.closed-forecast{display:none}
+:is(#panel,#popups) .flow-tip{position:fixed;z-index:30;pointer-events:none;width:min(325px,44vw);max-height:calc(100vh - 16px);overflow:hidden;padding:14px 16px;background:#0d1d29;border:1px solid #b69a68;border-radius:6px;box-shadow:0 9px 32px #030d17a6}
+:is(#panel,#popups) .flow-sheet{font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;color:var(--ivory)}
+:is(#panel,#popups) .flow-title,:is(#panel,#popups) .flow-total,:is(#panel,#popups) .flow-entry{display:flex;align-items:center;gap:8px}
+:is(#panel,#popups) .flow-title{font:18px Georgia;color:var(--gold)}
+:is(#panel,#popups) .flow-title span{margin-left:auto;font:13px "Segoe UI";text-align:right;color:var(--muted)}
+:is(#panel,#popups) .flow-total,:is(#panel,#popups) .flow-entry{justify-content:space-between;padding:3px 0}
+:is(#panel,#popups) .flow-entry span,:is(#panel,#popups) .flow-title span{overflow:visible;overflow-wrap:anywhere}
+:is(#panel,#popups) .flow-sheet b{flex-shrink:0}
+:is(#panel,#popups) .flow-total{border-top:1px solid var(--line);padding-top:8px;margin:8px 0 3px;font-weight:600}
+:is(#panel,#popups) .flow-total small{font-weight:700;font-size:15px}
+:is(#panel,#popups) .flow-note,:is(#panel,#popups) .flow-tip>small{margin-top:8px;font-size:12px}
+:is(#panel,#popups) .flow-tip>small{color:var(--gold)}
+
+/* House reserves stay accessible even when the inspector is closed. */
+#gamebar .house-flow{position:fixed;top:calc(var(--top) + 6px);z-index:31;pointer-events:none;width:min(600px,calc(100vw - 16px));padding:14px 16px 12px;background:#0d1d29;color:var(--ivory);border:1px solid #b69a68;border-radius:6px;box-shadow:0 9px 32px #030d17a6;font:13px/1.4 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;white-space:normal}
+.house-flow header,.house-flow footer{display:flex;align-items:center;gap:9px;color:var(--gold)}
+.house-flow strong{font:20px Georgia}
+.house-flow header small,.house-flow footer small{margin-left:auto;font-size:12px}
+.house-flow footer,.house-flow header small{color:var(--muted)}
+.house-flow footer{font-size:12px}
+.house-flow footer small{color:var(--gold)}
+.house-flow-list{max-height:calc(100vh - var(--top) - 124px);overflow:auto;margin:10px 0;scrollbar-width:thin;scrollbar-color:#88795e transparent}
+.house-flow table{border-spacing:0;width:100%;text-align:right}
+.house-flow th,.house-flow td{padding:6px 7px;border-bottom:1px solid #9bbcd01e;white-space:nowrap}
+.house-flow th{font-weight:500}
+.house-flow th:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;width:26%}
+.house-flow thead th{position:sticky;top:0;background:#172c39;color:var(--muted);font-size:12px}
+.house-flow tfoot>* >*{position:sticky;bottom:0;background:#233641;border-top:1px solid var(--line);font-weight:600}
+.house-flow td:last-child{font-weight:700}
+.reserve-changes{border-top:1px solid var(--line);padding:7px 6px 4px}
+.reserve-changes strong{color:var(--gold)}
+.reserve-changes div{display:flex;justify-content:space-between;gap:12px;padding:2px 0}
+.reserve-changes small{font-size:13px;font-weight:600}
+:is(#panel,#popups) .flow-tip:has(.flow-sheet){overflow-y:auto;scrollbar-width:thin}
+.house-flow .zero{color:var(--muted)}
+
+.treasury-flow .gold-summary{display:grid;grid-template-columns:repeat(4,1fr);margin-top:12px;color:var(--muted);font-size:12px}
+.treasury-flow .gold-summary div+div{border-left:1px solid var(--line);padding-left:14px}
+.treasury-flow .gold-summary b{display:block;font-size:16px;font-weight:600}
+.treasury-flow .gold-summary b:not(.gain,.loss){color:var(--ivory)}
+.treasury-flow .house-flow-list{max-height:calc(100vh - var(--top) - 175px)}
+.treasury-flow table+table{margin-top:14px}
+.treasury-flow th:first-child{width:37%}
+.treasury-flow th[colspan="2"]{width:58%}
+.treasury-flow .prior-months,.treasury-flow .empty-book{color:var(--muted);text-align:left;font-size:12px}
+.treasury-flow .prior-months{padding-top:14px;color:var(--gold)}
+.treasury-flow p{color:var(--gold);margin:0 0 8px}
+
+:is(#panel,#popups) .event[data-topic] .ico{color:var(--topic-color);height:22px;width:22px}
+:is(#panel,#popups) .event[data-topic] span{flex:1;overflow:visible}
+:is(#panel,#popups) .event[data-topic]{gap:12px}
+[data-side=own]{--side-color:#317ab6;--side-text:#96d2ff}
+[data-side=ally]{--side-color:#398a60;--side-text:#9ce4ac}
+[data-side=neutral]{--side-color:#827995;--side-text:#d1c3ed}
+[data-side=enemy]{--side-color:#c13f32;--side-text:#ff9986}
+[data-side=selected]{--side-color:#ffdc66;--side-text:#ffdc66}
+#military-key [data-side=neutral]{--side-color:#eee4d2}
+#military-key button{pointer-events:auto;text-decoration:underline}
+#military-key [data-side=selected]{font-weight:600;color:var(--gold)}
+#military-key{position:absolute;top:10px;left:50%;transform:translateX(-50%);pointer-events:none;display:flex;justify-content:center;flex-wrap:wrap;gap:4px 12px;width:max-content;max-width:96%;background:#101e29f2;border:1px solid #aa93678a;border-radius:4px;padding:6px 10px;font-size:12px}
+#military-key span{display:flex;align-items:center;gap:5px}
+#military-key span:before{content:"";width:10px;height:10px;background:var(--side-color);border:1px solid #ffffff42;border-radius:2px}
+.context-tooltip-popup{width:285px;max-height:calc(100vh - 16px);overflow:hidden;background:#0d1d29fa;padding:12px 15px;box-shadow:0 9px 32px #030d1766;overflow-wrap:anywhere}
+.context-tooltip-popup small{color:var(--gold);text-transform:uppercase;letter-spacing:.12em;font-weight:600}
+.context-tooltip-popup strong{display:block;font:21px Georgia;margin:3px 0 8px}
+.context-tooltip-popup div{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-top:1px solid #ffffff16;color:var(--muted)}
+.context-tooltip-popup b{font-weight:600;text-align:right;color:var(--side-text,var(--ivory));max-width:62%}
+
+#army-banners{position:absolute;inset:0;pointer-events:none}
+#army-banners:not(.panning) button{pointer-events:auto}
+.army-flag{position:absolute;top:0;left:0;width:28px;height:33px;filter:drop-shadow(0 2px 2px #071521aa)}
+.army-flag:before{content:"";position:absolute;inset:0;background:#f4d395;clip-path:polygon(0 0,100% 0,96% 70%,50% 100%,4% 70%)}
+.army-flag .crest{position:absolute;inset:2px;width:24px;height:28px;font:bold 16px Georgia}
+.army-flag b{position:absolute;bottom:-3px;right:-4px;min-width:17px;padding:0 3px;font:600 11px/15px "Segoe UI";background:#112432;color:#fff1c9;border:1px solid #efd197;border-radius:10px}
+.army-flag:hover,.army-flag[aria-pressed=true]{filter:drop-shadow(0 0 4px white);z-index:1}
+.army-flag[aria-pressed=true]:before{background:white}
+.army-flag[aria-pressed=true]:after{content:"";position:absolute;left:8px;top:-10px;border:6px solid transparent;border-top:7px solid white}
+
+:is(#panel,#popups) .goods-grid{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:4px;width:100%;padding:4px;align-items:center;border-bottom:1px solid var(--line);text-align:right;font-size:13px;font-variant-numeric:tabular-nums;color:var(--ivory)}
+:is(#panel,#popups) .goods-grid>:first-child{text-align:left;overflow-wrap:anywhere}
+:is(#panel,#popups) .goods-grid b{font-weight:500;overflow-wrap:anywhere}
+:is(#panel,#popups) .goods-grid .ico{width:15px;height:15px;margin-right:3px;color:var(--gold)}
+:is(#panel,#popups) .goods-grid small{font-size:12px;line-height:1.2}
+:is(#panel,#popups) .goods-grid[aria-pressed=true]{background:#ecca8b20;box-shadow:inset 2px 0 var(--gold)}
+:is(#panel,#popups) .trade-head{color:var(--gold);position:sticky;top:0;background:#142330;z-index:1}
+:is(#panel,#popups) #export-route .trade-note{margin:10px 0 0}
+:is(#panel,#popups) #export-route button:disabled{opacity:.48;cursor:default}
+:is(#panel,#popups) #export-route .trade-note.loss{border-color:#f49080;color:#f49080}
+
+:is(#panel,#popups) #export-route #swap-towns,:is(#panel,#popups) #export-route #max-load{flex:0 0 48px;height:36px;padding:0}
+:is(#panel,#popups) #export-route #swap-towns{font-size:22px}
+
+#panel[data-name="military"] .estate-tabs{display:grid;grid-template-columns:1fr 1fr}
+#panel[data-name="military"] .estate-tabs button{padding:6px 2px}
+:is(#panel,#popups) .supply-card{border-block:1px solid var(--line);margin-top:10px;padding-bottom:12px}
+:is(#panel,#popups) .supply-card .line{padding:7px 0;border:0}
+:is(#panel,#popups) .supply-card details{font-size:13px}
+:is(#panel,#popups) .supply-card small{overflow-wrap:anywhere}
+.army-flag[data-status=hungry] b{background:#932e25;border-color:#ffb4a3}
+.army-flag[data-status=isolated] b{background:#915419;border-color:#ffda83}
+#military-key .occupation-key:before{background:repeating-linear-gradient(135deg,#eee4d2 0 4px,#536784 4px 8px)}
+#military-key .supply-key:before{width:16px;height:0;border:0;border-top:2px dashed #98ffda}
+:is(#panel,#popups) .fortress{border-block:1px solid var(--line);padding:0 0 10px;margin:12px 0}
+:is(#panel,#popups) .fortress .line{padding:5px 0;border:0}
+:is(#panel,#popups) .fortress small{display:block;margin:5px 0}
+
+:is(#panel,#popups) .war-front{border-block:1px solid var(--line);margin:10px 0;padding-bottom:10px}
+:is(#panel,#popups) .war-front .line{padding:4px 0;border:0}
+:is(#panel,#popups) .war-front meter,:is(#panel,#popups) .war-front output{display:block;margin:4px 0 9px}
+:is(#panel,#popups) .peace-terms input[type=checkbox]{width:auto;margin-right:6px}
+#flow-house-units td:nth-child(3){white-space:normal;text-align:left}
+#panel[data-name="trade"] .estate-tabs{display:grid;grid-template-columns:1fr 1fr}
+
+#panel[data-name="diplomacy"] .estate-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+:is(#panel,#popups) [data-section="Fealty"] .crest{width:23px;height:26px;font-size:15px}
+:is(#panel,#popups) [data-section="Fealty"] summary small{margin-left:auto}
+
+/* Realm-wide views float above the map. */
+#atlas:has(#panel[data-name="diplomacy"]){grid-template-columns:var(--rail) minmax(0,1fr) 0}
+#panel[data-name="diplomacy"]{
+  position:fixed;inset:auto 0 64px;margin:auto;z-index:3;
+  width:min(640px,calc(100vw - 2*var(--rail) - 16px));height:min(605px,calc(100vh - var(--top) - 72px));
+  border:1px solid #b39360;border-radius:8px;box-shadow:0 12px 42px #020a11bd
+}
+#panel[data-name="diplomacy"]:not([data-current="Wars"]){inset:0;width:min(740px,94vw);height:min(670px,88vh);z-index:10;box-shadow:0 18px 60px #0009,0 0 0 100vmax #020a1166}
+.house-directory{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:7px}
+.house-directory button{display:flex;align-items:center;text-align:left;gap:10px;padding:10px;border-radius:5px;border:1px solid var(--line);background:#142835}
+.house-directory button span{flex:1;font:17px Georgia}
+.house-directory .crest{width:34px;height:39px;font-size:18px}
+.house-directory button small{margin-top:3px}
+:is(#panel,#popups) #trade-title{margin-top:0}
+:is(#panel,#popups) #export-route label{margin-top:4px}
+:is(#panel,#popups) [data-section="Trade"] h2{margin:14px 0 6px}
+:is(#panel,#popups) [data-section="Trade"] .goods-grid{grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr))}
+:is(#panel,#popups) [data-section="Trade"] .goods-grid span{overflow-wrap:anywhere}
+:is(#panel,#popups) [data-section="Trade"] .goods-grid small{display:block}
+#panel[data-name="trade"] .item .inline button{flex:1}
+:is(#panel,#popups) .conflict summary strong{margin-left:auto}
+:is(#panel,#popups) .declaration{border-top:1px solid var(--line);padding:6px 0}
+:is(#panel,#popups) .conflict .crest{width:28px;height:32px;font-size:18px}
+#modes #war-dock{display:flex;align-items:center;gap:7px;border:1px solid #bc915c88;color:var(--gold);padding-block:4px}
+#war-dock .ico{width:18px;height:18px}
+#war-dock b{font:600 12px "Segoe UI";border-radius:10px;min-width:18px;background:#0d1c25;color:#fae5ba}
+#modes #war-dock.at-war{background:#73352f;color:#fff1d5}
+#modes #war-dock[aria-pressed=true]{border-color:#ffe4a3;box-shadow:inset 0 -2px #e7bf7c;background:#543f2b}
+#war-dock.negotiating b{background:var(--gold);color:#122634}
+@media(max-width:850px){
+  #modes button{padding-inline:4px}
+}
+
+#decree{margin:auto;width:min(460px,90vw);padding:26px;border:1px solid #bc915c;border-radius:6px;background:#142632;color:var(--ivory);box-shadow:0 14px 60px #000b}
+#decree::backdrop{background:#061016ad}
+#decree strong{color:var(--gold);font:600 14px "Segoe UI"}
+#decree h2{font:24px Georgia;margin:14px 0}
+#decree p{line-height:1.5;margin-bottom:20px}
+#decree div{display:flex;gap:12px}
+#decree button{flex:1;padding:10px;border:1px solid var(--gold);border-radius:4px;background:#25463f;color:var(--ivory)}
+#decree button+button{background:#502d29}
+#decree small{color:#ffb4a3}
+
+/* Map lenses and settlement management */
+#map-key{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:#102330ee;color:#fff0ce;border:1px solid #ae9266;border-radius:6px;padding:9px 14px;font:13px "Segoe UI";white-space:nowrap;pointer-events:none}
+#map-key button{pointer-events:auto;color:#ffe4a7;text-decoration:underline}
+#map-key[hidden],:is(#panel,#popups) .panel-controls[hidden]{display:none}
+.army-flag[data-raid]::after{content:"⚔";position:absolute;top:-10px;left:-10px;background:#ba2329;border:1px solid #ffb69f;color:white;width:21px;height:21px;border-radius:50%;font:700 16px/20px "Segoe UI Symbol"}
+#decree section{padding:8px 12px;background:#0b1b27;border-radius:4px}
+#decree section p{display:grid;grid-template-columns:106px auto;gap:8px;margin:6px 0;font-size:14px}
+#decree section b{color:var(--gold)}
+:is(#panel,#popups) .estate-figures span{cursor:help;border-bottom:1px dotted #9badb558;padding:4px 0}
+:is(#panel,#popups) .estate-figures span:hover,:is(#panel,#popups) .estate-figures span:focus-visible{color:var(--gold)}
+:is(#panel,#popups) .labor-summary{padding:10px 12px;background:#11222c;border:1px solid #384851;border-radius:5px;margin-bottom:10px}
+:is(#panel,#popups) details:is(.building,.loyalty,.operation){background:#142734;border:1px solid #364852;border-radius:6px;padding:0 12px;margin:7px 0}
+:is(#panel,#popups) details:is(.building,.loyalty,.operation)>summary{display:flex;align-items:center;gap:8px;padding:12px 0;font:16px Georgia;color:#f7ebcf}
+#map-key.metrics b{padding:0 7px;color:#faf5e9}
+#map-key.metrics b:nth-child(2){color:#ffda8c}
+#map-key.metrics b:nth-child(3){color:#99ead8}
+#map-key.metrics b:last-child{color:#aedbff}
+#map-key.metrics b:last-child::before{display:inline-block;content:"";background:linear-gradient(90deg,#abcded,#18456c);width:34px;height:9px;margin-right:5px}
+:is(#panel,#popups) .labor-summary b{margin-left:auto}
+:is(#panel,#popups) details:is(.building,.loyalty,.operation)>summary:before{display:none}
+:is(#panel,#popups) details:is(.building,.loyalty,.operation)>summary:after{content:"›";color:var(--gold);font-size:19px}
+:is(#panel,#popups) details:is(.building,.loyalty,.operation)[open]{border-color:#977a52;padding-bottom:12px;background:#10212d}
+:is(#panel,#popups) details:is(.building,.loyalty,.operation)[open]>summary:after{transform:rotate(90deg)}
+:is(#panel,#popups) details:is(.building,.operation)>summary small{font:12px "Segoe UI";background:#243846;color:#ebcf97;border-radius:4px;padding:3px 7px;margin-left:auto}
+:is(#panel,#popups) .loyalty summary{background:linear-gradient(90deg,#83c4a2 var(--loyalty),#364852 var(--loyalty)) bottom / 100% 2px no-repeat}
+#panel[data-name=intrigue] :is(.place,.crisis,.item){padding:14px;border-radius:6px;margin-bottom:10px}
+#panel[data-name=intrigue] .place h2{font-size:20px;margin:6px 0 12px}
+#panel[data-name=intrigue] .place meter{width:100%;margin-top:9px}
+
+:is(#panel,#popups) .oath-score{cursor:help;font-weight:600;font-variant-numeric:tabular-nums;border-bottom:1px dotted var(--gold)}
+:is(#panel,#popups) .oath-log .pair{display:flex;justify-content:space-between;gap:12px;margin:4px 0}
+:is(#panel,#popups) .oath-log .pair small{font-size:11px;display:block}
+
+/* Muster and recruitment */
+:is(#panel,#popups) .muster {margin:auto;width:min(460px,94vw);max-height:85vh;overflow:auto;background:#132835;color:#f4ebd5;padding:24px;border:1px solid #b5955a;border-radius:8px;box-shadow:0 16px 65px #0009}
+.muster::backdrop{background:#06141ec4}
+:is(#panel,#popups) .muster form{display:grid;gap:12px;margin:0}
+:is(#panel,#popups) .muster .pair{display:flex;justify-content:space-between;align-items:center}
+:is(#panel,#popups) .muster .pair button{width:auto;flex:0 0 auto}
+:is(#panel,#popups) .muster [data-dismiss]{min-width:34px}
+:is(#panel,#popups) .muster strong{font:21px Georgia;color:var(--gold)}
+:is(#panel,#popups) .muster p{margin:0}
+.allocation{display:grid;grid-template-columns:1fr 1fr 122px;gap:8px;align-items:center;text-align:center}
+.allocation[hidden]{display:none}
+.allocation>span:first-child{text-align:left}
+.allocation.head{color:#d3b577;font-size:12px;border-bottom:1px solid #ffffff25;padding-bottom:8px}
+.allocation>div{display:grid;grid-template-columns:32px 1fr 32px;gap:3px}
+:is(#panel,#popups) .allocation input,:is(#panel,#popups) .allocation button{padding:5px;text-align:center;min-width:0;margin:0}
+.allocation input::-webkit-inner-spin-button{appearance:none}
+:is(#panel,#popups) .unit-choice,:is(#panel,#popups) .army-entry{margin-top:8px;background:#172f3c;border:1px solid #39505b;border-radius:6px;padding:12px}
+:is(#panel,#popups) .army-entry:hover{border-color:var(--gold)}
+:is(#panel,#popups) .unit-choice .pair{justify-content:space-between}
+:is(#panel,#popups) .raise-army{width:100%;margin:12px 0}
+:is(#panel,#popups) [data-muster="disband-dialog"]{margin-top:0;color:#f0b598}
+:is(#panel,#popups) #disband-dialog .allocation{grid-template-columns:minmax(0,1fr) 78px 122px}
+:is(#panel,#popups) #disband-dialog .allocation small{display:block;color:#b2c7d1}
+:is(#panel,#popups) .muster-actions{margin:12px 0}
+:is(#panel,#popups) .muster-actions form{margin:0}
+.army-bill{display:flex;flex-wrap:wrap;gap:6px}
+.army-bill span{background:#203945;padding:6px 8px;border-radius:4px;font-size:13px}
+.army-bill b{color:var(--gold)}
+.army-bill svg,.army-bill img{width:16px;height:16px;vertical-align:middle}
+
+#decree div{flex-wrap:wrap}#decree div button{flex:1 1 140px}#decree{max-height:85vh;overflow:auto}
+
+:is(#panel,#popups) .trade-invite span{flex:1}
+:is(#panel,#popups) dialog.bargain{width:min(790px,94vw);margin:auto;padding:22px}
+:is(#panel,#popups) dialog.bargain form{gap:8px}
+:is(#panel,#popups) .trade-terms{display:flex;gap:12px}
+:is(#panel,#popups) .trade-terms label{flex:1}
+:is(#panel,#popups) .bargain .trade-actions{position:sticky;bottom:-22px;background:#132835;padding:6px 0 10px}
+:is(#panel,#popups) .bargain .trade-actions button{margin:0}
+:is(#panel,#popups) .bargain .trade-need{margin:10px 0;background:#0c1d28;padding:8px 14px 14px;border-left:2px solid var(--gold)}
+:is(#panel,#popups) .bargain .payment-line,:is(#panel,#popups) .bargain .payment-line label{display:flex;align-items:center;gap:10px}
+:is(#panel,#popups) .bargain .payment-line{padding:3px 0;border-bottom:1px solid var(--line)}
+:is(#panel,#popups) .bargain .payment-line label{flex:1;justify-content:space-between;color:var(--ivory)}
+:is(#panel,#popups) .bargain .payment-line input{max-width:122px;margin:0}
+:is(#panel,#popups) .bargain .payment-line button{width:34px;margin:0;color:#ffac97}
+:is(#panel,#popups) .bargain [data-payments]:empty{display:none}
+:is(#panel,#popups) .bargain h2{display:flex;justify-content:flex-start;font-size:15px;margin:9px 0;align-items:center;gap:7px;color:#f3d596}
+:is(#panel,#popups) .bargain .pair>b{color:#86d6c1}
+:is(#panel,#popups) .bargain [data-verdict]{display:block;font-weight:600;margin:2px 0}
+:is(#panel,#popups) .bargain .inline label{flex:1;min-width:0}
+:is(#panel,#popups) .bargain .inline button{flex:1;width:auto}
+
+:is(#panel,#popups) .storage-bar{padding:12px;background:#122832;border:1px solid #39535b;border-radius:6px;margin:10px 0}
+:is(#panel,#popups) .storage-bar progress{width:100%;height:9px;accent-color:#dfb86d;margin:6px 0}
+
+/* Settlement reserves share column widths with the editable limits. */
+:is(#panel,#popups) .reserve-row,:is(#panel,#popups) .reserve-head{--limit:87px;--weekly:52px;--stored:54px}
+:is(#panel,#popups) .reserve-head{grid-template-columns:1fr var(--stored) var(--limit) var(--weekly);padding-inline:0}
+:is(#panel,#popups) .reserve-head span:nth-child(3){text-align:center}
+:is(#panel,#popups) .reserve-row{position:relative}
+:is(#panel,#popups) .reserve-row details{padding:2px 0}
+:is(#panel,#popups) .reserve-row summary.reserve{display:grid;grid-template-columns:10px 21px 1fr var(--stored) var(--limit) var(--weekly);gap:0;padding:0;min-height:37px}
+:is(#panel,#popups) .reserve-row .reserve small{grid-column:6;min-width:0}
+:is(#panel,#popups) .stock-limit{display:flex;position:absolute;top:6px;right:var(--weekly);width:var(--limit);padding-left:6px;gap:2px;margin:0}
+:is(#panel,#popups) .stock-limit input[type=number]{appearance:textfield;margin:0;padding:4px 3px;text-align:right;font-size:13px;height:29px}
+:is(#panel,#popups) .stock-limit input::-webkit-inner-spin-button{appearance:none}
+:is(#panel,#popups) .stock-limit button{margin:0;padding:0;flex:0 0 23px;height:29px}
+:is(#panel,#popups) .district-effects{margin:0 0 6px 5px;border-left:2px solid #bc9e6255;padding-left:9px;font-size:12px;color:var(--muted)}
+:is(#panel,#popups) .district-effects>div{display:flex;justify-content:space-between;gap:6px;padding:1px 0}
+:is(#panel,#popups) .district-effects .district-total{color:var(--ivory);font-weight:600}
+:is(#panel,#popups) [aria-describedby="flow-domain"]{cursor:help;text-decoration:underline dotted;text-underline-offset:3px}
+:is(#panel,#popups) input.tax-slider{padding:0;margin:10px 0;accent-color:var(--gold);cursor:ew-resize}
+@media(max-width:1100px){
+ :is(#panel,#popups) .reserve-row,:is(#panel,#popups) .reserve-head{--limit:78px;--weekly:40px;--stored:43px;font-size:12px}
+ :is(#panel,#popups) .reserve-row summary.reserve{grid-template-columns:8px 0 1fr var(--stored) var(--limit) var(--weekly)}
+ :is(#panel,#popups) .reserve-row summary.reserve .ico{visibility:hidden}
+}
+
+/* A closed province ledger fits the desktop window. Expanded orders scroll normally. */
+#atlas:has(#panel:is([data-name=province],[data-inline-town])){--side:clamp(306px,24vw,375px)}
+#panel:is([data-name=province],[data-inline-town]){--row:clamp(23px,calc((100vh - 482px)/11),40px)}
+#panel:is([data-name=province],[data-inline-town]) .panel-body{padding:5px 11px 9px;scrollbar-gutter:auto}
+#panel:is([data-name=province],[data-inline-town]) .panel-head{padding:6px 10px;gap:6px}
+:is(#panel,#popups) .panel-head .settlement-picker{margin:0;padding:0;flex:1;min-width:0}
+:is(#panel,#popups) .panel-head .settlement-picker select{padding:4px}
+:is(#panel,#popups) .panel-head .settlement-picker button{padding:0}
+#panel:is([data-name=province],[data-inline-town]) .settlement-info{padding:7px 10px;gap:3px}
+#panel:is([data-name=province],[data-inline-town]) .settlement-info small{line-height:1.28}
+#panel:is([data-name=province],[data-inline-town]) .settlement-info .pair{font-size:13px}
+:is(#panel,#popups) .town-gauges{display:grid;grid-template-columns:auto minmax(36px,1fr) auto;gap:3px 8px;font-size:13px;font-variant-numeric:tabular-nums}
+:is(#panel,#popups) .town-gauges>div{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center}
+:is(#panel,#popups) .town-gauges b{text-align:right;font-weight:500}
+:is(#panel,#popups) .town-gauges meter{margin:0;min-width:0;height:12px}
+:is(#panel,#popups) .town-gauges meter::-webkit-meter-bar{height:6px;background:#09161f}
+:is(#panel,#popups) .town-gauges .loss meter::-webkit-meter-optimum-value{background:#ed9778}
+@media(max-height:740px){:is(#panel,#popups) .town-gauges{font-size:12px;line-height:1.25;row-gap:0}}
+:is(#panel,#popups) .settlement-info .ico{height:15px;width:15px;margin:0}
+:is(#panel,#popups) .settlement-actions{grid-template-columns:repeat(4,minmax(0,1fr));margin:2px 0 6px}
+:is(#panel,#popups) .settlement-actions button{gap:3px;font-size:12px}
+:is(#panel,#popups) .settlement-actions .ico{width:12px;height:12px}
+:is(#panel,#popups) h2.reserve-heading{margin:9px 0 5px}
+#panel:is([data-name=province],[data-inline-town]) .storage-bar{padding:4px 8px;margin:0 0 5px;font-size:13px;cursor:help}
+#panel:is([data-name=province],[data-inline-town]) .storage-bar progress{display:block;height:5px;margin:2px 0 0}
+#panel:is([data-name=province],[data-inline-town]) .reserve-row details{padding:0}
+#panel:is([data-name=province],[data-inline-town]) .reserve-row summary.reserve{min-height:var(--row);line-height:1.08;font-size:13px}
+:is(#panel,#popups) .reserve-row.exporting summary:before{content:"↗";font-size:12px;color:var(--jade)}
+:is(#panel,#popups) .excess-order{margin:4px 0 7px;padding:7px 8px;background:#132c38;border-left:2px solid var(--gold);border-radius:3px;font-size:13px}
+:is(#panel,#popups) .excess-order strong{color:var(--gold);font-size:13px}
+:is(#panel,#popups) .excess-fields{display:grid;grid-template-columns:24% minmax(0,1fr) 24%;gap:6px;margin:5px 0}
+:is(#panel,#popups) .excess-fields label{min-width:0;margin:0;font-size:12px}
+:is(#panel,#popups) .excess-fields :is(input,select),:is(#panel,#popups) .excess-actions button{min-width:0;min-height:28px;height:28px;margin:1px 0;padding:2px 5px;font-size:13px}
+:is(#panel,#popups) .excess-fields :is(input,select){width:100%}
+:is(#panel,#popups) .excess-actions{display:flex;gap:6px;align-items:center}
+:is(#panel,#popups) .excess-actions small{margin:0 auto 0 0;font-size:12px}
+:is(#panel,#popups) .excess-actions button{width:auto;flex:none;padding-inline:10px}
+#panel:is([data-name=province],[data-inline-town]) .stock-limit{top:2px}
+#panel:is([data-name=province],[data-inline-town]) .stock-limit :is(button,input[type=number]){height:calc(var(--row) - 4px);padding:0 2px;max-height:34px}
+@media(max-height:740px){
+ #panel:is([data-name=province],[data-inline-town]){--row:clamp(21px,calc((100vh - 412px)/11),40px)}
+ :is(#panel,#popups) h2.reserve-heading{display:none}
+ #panel:is([data-name=province],[data-inline-town]) .settlement-info{gap:0;padding:3px 6px}
+ #panel:is([data-name=province],[data-inline-town]) .settlement-info :is(small,.pair){font-size:12px;line-height:1.25}
+ #panel:is([data-name=province],[data-inline-town]) .settlement-actions{margin:3px 0}
+ #panel:is([data-name=province],[data-inline-town]) .settlement-actions button{padding:3px 0}
+ #panel:is([data-name=province],[data-inline-town]) .reserve-row .reserve small{line-height:1}
+ #panel:is([data-name=province],[data-inline-town]) .panel-body{padding-block:3px}
+ #panel:is([data-name=province],[data-inline-town]) .storage-bar{border:0;padding:2px 4px}
+ #panel:is([data-name=province],[data-inline-town]) .panel-head{padding:3px 8px}
+ #panel:is([data-name=province],[data-inline-town]) .reserve-row summary.reserve{font-size:12px;line-height:1}
+ #panel:is([data-name=province],[data-inline-town]) .stock-limit input[type=number]{font-size:12px}
+}
+
+#clock .calendar{gap:0;line-height:1.1;align-content:center}
+#clock .calendar time{font-size:15px}
+#clock .calendar small{font-size:13px}
+:is(#panel,#popups) .terrain-facts{display:flex;align-items:center;justify-content:space-between;font-size:clamp(10px,.84vw,12px);white-space:nowrap}
+.terrain-facts span{cursor:help;border-bottom:1px dotted #92acb4}
+:is(#panel,#popups) .settlement-actions button[aria-pressed=true]{color:#ffe5ad;background:#354952;border-color:#c7a365}
+#panel[data-inline-town] .panel-controls{padding:0 11px 7px;background:none}
+#panel[data-inline-town] .panel-controls .estate-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(58px,1fr))}
+#panel[data-inline-town] .panel-controls .estate-tabs button{white-space:normal;padding:5px 1px;font-size:12px;overflow-wrap:anywhere}
+/* Keep both queues in view as the recruitment catalog scrolls. */
+#panel[data-current="Recruit"] #town-window .panel-body{padding:0;scrollbar-gutter:auto}
+#panel [data-section="Recruit"]{height:100%}
+#panel [data-catalog]>h2:first-child{margin-top:4px}
+#panel .recruit-card summary small{text-align:left}
+#panel .recruit-layout{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:52% 48%;height:100%;min-height:285px}
+.recruit-catalog,.recruit-queues>section{display:flex;flex-direction:column;min-width:0;min-height:0}
+.recruit-catalog nav{display:flex;padding:7px;gap:5px;border-bottom:1px solid var(--line)}
+#panel .recruit-catalog nav button{flex:1;padding:8px;background:#0c1d28;color:var(--muted);border:1px solid #354958;border-radius:4px;font:16px Georgia}
+#panel .recruit-catalog nav [aria-pressed=true]{background:#30424a;color:var(--gold);border-color:#b39763}
+.recruit-queues{display:grid;grid-template-rows:1fr 1fr;min-height:0;border-left:1px solid var(--line);background:#0e202b}
+#panel .recruit-queues section>h2:first-child{padding:14px 12px;margin:0;background:#182f3c;border-bottom:1px solid var(--line)}
+#panel .recruit-queues section+section{border-top:1px solid #92794d}
+#panel .training-list,#panel [data-catalog]{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:10px;overscroll-behavior:contain}
+#panel .recruit-card,#panel .training-slot{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:7px;margin:7px 0;padding:10px;background:#182f3c;border:1px solid #354e5b;border-radius:5px}
+#panel .recruit-card details{margin:0;padding:0;background:none;border:none;min-width:0}
+#panel .recruit-card summary{display:block;padding:0;cursor:pointer;font:16px Georgia;color:var(--ivory)}
+#panel .recruit-card summary:before{display:none}
+#panel .recruit-card summary span:after{content:" ›";color:var(--gold)}
+#panel .recruit-card details[open] summary span:after{content:" ⌄"}
+#panel .recruit-card small,#panel .training-slot small{display:block;font:12px/1.4 "Segoe UI",sans-serif;margin-top:3px;color:#b8cbd2}
+#panel .recruit-card>form{margin:0}
+#panel .recruit-card>form button{width:73px;height:34px;margin:0;padding:0}
+#panel .training-slot{font:16px Georgia;color:var(--ivory)}
+#panel .training-slot button{align-self:center;width:auto;padding:5px 8px;margin:0;color:#ffb69b;font:12px "Segoe UI",sans-serif}
+#panel .queue-buttons,#panel .queue-actions{display:flex;align-self:center;align-items:center;gap:4px}
+#panel .training-slot form{margin:0}
+#panel .queue-actions button:is([value="up"],[value="down"]){width:26px;height:26px;padding:0;font:16px "Segoe UI",sans-serif;color:var(--gold)}
+#panel .training-slot progress{appearance:none;display:block;margin-top:6px;width:100%;height:8px;accent-color:#8bd4ac}
+#panel .training-slot progress::-webkit-progress-bar{background:#071923;border-radius:4px}
+#panel .training-slot progress::-webkit-progress-value{background:#8bd4ac;border-radius:4px}
+@container (max-width:520px){
+  #panel .recruit-card,#panel .training-slot{padding:6px;grid-template-columns:1fr}
+  #panel .recruit-card>form button{width:100%}
+  #panel .recruit-queues h2{padding:10px;flex-wrap:wrap}
+}
+:is(#panel,#popups) .upgrade-tip{width:min(365px,90vw);font-variant-numeric:tabular-nums}
+.upgrade-tip h4{color:#e4c88c;margin:10px 0 5px}
+.upgrade-line{display:grid;grid-template-columns:1fr 1fr 1.25fr;text-align:right;font-size:12px;gap:4px;padding:3px 0}
+.upgrade-line span:first-child{text-align:left}
+
+:is(#panel,#popups) .trade-impact{display:grid;grid-template-columns:1fr minmax(75px,17%) minmax(75px,17%);padding:9px 13px;margin:8px 0;border:1px solid var(--line);border-radius:5px;background:#0b1b26;gap:4px 10px;font-size:13px;font-variant-numeric:tabular-nums}
+:is(#panel,#popups) .trade-impact span{text-align:right}
+:is(#panel,#popups) .trade-impact span:nth-child(3n+1),:is(#panel,#popups) .trade-impact .impact-note{text-align:left}
+:is(#panel,#popups) .trade-impact span:nth-child(-n+3){color:var(--gold);font-weight:600}
+:is(#panel,#popups) .trade-impact span:nth-child(3n){font-weight:600}
+:is(#panel,#popups) .trade-impact .impact-note{grid-column:1/-1;font-size:12px;margin-top:3px}
+:is(#panel,#popups) .trade-impact .impact-note:not(.loss){color:var(--muted);font-weight:400}
+:is(#panel,#popups) .treaty-grid{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);margin-top:10px;border-radius:5px;background:#0c1d28}
+:is(#panel,#popups) .treaty-grid>div{min-width:0;padding:12px 16px}
+:is(#panel,#popups) .treaty-grid>div:nth-child(odd){border-right:1px solid var(--line)}
+:is(#panel,#popups) .treaty-party{display:flex;align-items:center;gap:16px;justify-content:space-between;background:#ffffff06;border-bottom:1px solid var(--line);font:19px Georgia;color:var(--gold)}
+:is(#panel,#popups) .treaty-party>div{flex:1;min-width:0}
+:is(#panel,#popups) .treaty-party:nth-child(2){text-align:right}
+:is(#panel,#popups) .treaty-party .crest{width:48px;height:55px}
+:is(#panel,#popups) .treaty-grid h2{font:18px Georgia;text-transform:none;letter-spacing:0;margin:0 0 9px;justify-content:space-between}
+:is(#panel,#popups) .treaty-bid h2{justify-content:flex-start}
+:is(#panel,#popups) .treaty-good{display:grid;grid-template-columns:20px 1fr auto 60px;align-items:center;gap:6px;border-top:1px solid #fff1;padding:5px 0;font-size:13px;font-variant-numeric:tabular-nums}
+:is(#panel,#popups) .treaty-good i:last-child{text-align:right;font-style:normal}
+:is(#panel,#popups) .treaty-bid label{display:block;margin-top:10px}
+:is(#panel,#popups) .treaty-bid .treaty-amount{display:flex;align-items:center;justify-content:space-between}
+:is(#panel,#popups) .treaty-amount input{max-width:90px;margin:0}
+:is(#panel,#popups) .bargain .trade-actions label{text-align:center;max-width:120px}
+:is(#panel,#popups) .bargain .trade-actions input{text-align:center}
+:is(#panel,#popups) .bargain .trade-actions{align-items:end}
+:is(#panel,#popups) .bargain .trade-actions .primary{background:#d7b675;color:#112431;font-weight:600}
+@media(max-width:620px){:is(#panel,#popups) .treaty-grid{display:block}:is(#panel,#popups) .treaty-stock{max-height:140px;overflow:auto}}
+
+:is(#panel,#popups) dialog.bargain{max-height:94vh}
+:is(#panel,#popups) .bargain .treaty-good{line-height:18px;padding:4px 0}
+:is(#panel,#popups) .bargain .treaty-good .ico{width:17px;height:17px}
+:is(#panel,#popups) .bargain .trade-actions label{display:flex;align-items:center;gap:6px;max-width:150px}
+:is(#panel,#popups) .bargain .trade-actions input{width:66px;margin:0}
+@media(max-height:800px){
+ :is(#panel,#popups) dialog.bargain{padding:12px 18px}
+ :is(#panel,#popups) .bargain .trade-actions{bottom:-12px;padding:4px 0}
+ :is(#panel,#popups) .bargain .treaty-grid>div{padding:8px 12px}
+ :is(#panel,#popups) .bargain .treaty-good{padding:2px 0}
+ :is(#panel,#popups) .bargain form{gap:4px}
+ :is(#panel,#popups) .bargain small{margin-top:3px;line-height:1.25}
+}
+
+:is(#panel,#popups) .bargain [data-verdict]:empty{display:none}
+:is(#panel,#popups) .bargain .trade-reply{margin-top:10px;padding:10px 12px;border-left:3px solid #86d6c1;background:#142f37;line-height:1.5}
+:is(#panel,#popups) .trade-reply b{color:#86d6c1}
+:is(#panel,#popups) .bargain .treaty-bid h2{margin:16px 0 6px;font-size:17px}
+:is(#panel,#popups) .bargain .treaty-amount,:is(#panel,#popups) .bargain .payment-line{margin:0;background:#132835;padding:6px 9px;color:var(--ivory)}
+:is(#panel,#popups) .bargain .payment-line label{margin:0}
+:is(#panel,#popups) .bargain .treaty-bid input[type=number]{width:92px;text-align:right}
+:is(#panel,#popups) .bargain .treaty-amount span{display:flex;gap:7px;align-items:center}
+
+#atlas{--rail:0px}
+#rail{position:absolute;bottom:58px;left:12px;z-index:6;max-height:calc(100vh - var(--top) - 140px);background:none;border:0;overflow:visible;gap:7px}
+#notice-stack{display:flex;flex-direction:column-reverse;gap:6px;overflow:auto;scrollbar-width:none;align-items:center}
+#rail button{flex:0 0 40px;width:40px;min-height:40px;background:#112636;border:2px solid #c9a462;border-radius:50%;color:#ffe9b9}
+#rail .orb{border-color:#74b6ff;color:#cfe8ff}
+#rail .orb.warning{border-color:#f2a143;color:#ffd199}
+#rail .orb.critical{border-color:#ff5b49;color:#ffb8ac}
+#rail button:hover{background:#345169}
+#rail b{right:-5px;top:-3px}
+:is(#panel,#popups) .forecast{display:block;color:#97b8c9;font:10px/11px "Segoe UI"}
+:is(#panel,#popups) .forecast.warning{color:#ffb667}
+:is(#panel,#popups) .forecast.critical{color:#ff927c}
+:is(#panel,#popups) .reserve-row summary.reserve{height:auto;min-height:32px}
+.army-flag b{bottom:auto;top:30px;right:auto;left:50%;transform:translateX(-50%);white-space:nowrap}
+
+#notice-tip{position:fixed;pointer-events:none;width:min(320px,65vw);padding:10px 13px;background:#102331;color:#e4eef2;border:1px solid #876f47;border-radius:6px;box-shadow:0 4px 14px #0007;white-space:normal;font:14px/1.4 "Segoe UI"}
+#notice-tip strong{display:block;color:var(--gold);font-size:12px;margin-bottom:4px}
+#atlas #gamebar output:not(:empty){top:auto;bottom:60px;right:auto;left:70px}
+
+/* Foreign provinces and the house window */
+:is(#panel,#popups) .banner-title{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+:is(#panel,#popups) .banner-title strong{font:24px Georgia}
+:is(#panel,#popups) .foreign-place .pair{margin-bottom:4px}
+:is(#panel,#popups) .foreign-facts span{border-bottom:1px solid var(--line);padding:6px 0;color:#b7cad2}
+:is(#panel,#popups) .foreign-facts b{color:var(--ivory)}
+:is(#panel,#popups) .foreign-open{margin-top:10px;width:100%;display:flex;align-items:center;gap:10px;padding:11px 14px}
+.foreign-open span{margin-left:auto;font:21px Georgia}
+.tie-ally{color:#9ad7aa}.tie-enemy{color:#ff947b}.tie-neutral{color:var(--gold)}
+#house-profile{width:min(740px,94vw);height:min(600px,90vh);padding:0;overflow:hidden;background:#11222d;color:var(--ivory);border:1px solid #ad905e;border-radius:9px;box-shadow:0 20px 80px #0009;font:14px/1.45 "Segoe UI",sans-serif}
+#house-profile[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
+#house-profile::backdrop{background:#040e18a6}
+#house-profile header{display:flex;align-items:center;position:relative;background:linear-gradient(110deg,#293943,#192d3a 55%,#142735);padding:20px 42px 20px 0}
+#house-profile .insignia{display:grid;justify-items:center;gap:8px;width:26%;padding:0 10px;text-align:center;border-right:1px solid var(--line);font:18px Georgia;color:var(--gold)}
+#house-profile .crest{width:64px;height:74px;font-size:36px}
+#house-profile .house-intro{flex:1;padding-left:24px}
+#house-profile .house-intro>strong{font:26px/1.6 Georgia}
+#house-profile .house-line{color:#a9bdc8;font-size:13px;line-height:1.7}
+#house-profile b{font-weight:500}
+#house-profile .house-line b,#house-profile .house-fact b{color:var(--ivory)}
+#house-profile header button{position:absolute;right:8px;top:7px;width:30px;height:30px;font-size:22px}
+#house-profile nav{display:flex;border-block:1px solid var(--line);background:#0c1c26}
+#house-profile nav button{flex:1;display:flex;align-items:center;justify-content:center;gap:9px;padding:13px 0;color:#afc4ce;border-bottom:2px solid transparent}
+#house-profile nav button[aria-pressed=true]{background:#c7a77513;color:var(--gold);border-color:var(--gold)}
+#house-profile nav svg{width:18px;height:18px}
+#house-profile .house-pages{overflow-y:auto;padding:12px 24px;scrollbar-width:thin}
+.house-metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:0 0 16px;color:var(--muted);font-size:13px}
+.house-metrics div+div{border-left:1px solid var(--line);padding-left:20px}
+#house-profile .house-metrics b{display:block;font:23px/1.45 Georgia;color:var(--ivory)}
+#house-profile .house-grid{width:100%;display:grid;align-items:center;grid-template-columns:1.55fr repeat(3,1fr);gap:6px;color:var(--ivory);text-align:right;border-bottom:1px solid var(--line);padding:7px 10px;font-variant-numeric:tabular-nums}
+#house-profile .house-grid>:first-child{text-align:left}
+#house-profile .house-grid.visiting{box-shadow:inset 2px 0 var(--gold);background:#ecc4840d}
+#house-profile .house-grid span:first-child{color:var(--gold)}
+#house-profile .house-fact,#house-profile footer{display:flex;align-items:center;justify-content:space-between;gap:15px}
+#house-profile .house-fact{padding:10px 0;color:#b9cbd3;border-bottom:1px solid var(--line)}
+#house-profile .house-fact b{text-align:right}
+#house-profile footer{padding:11px 24px;background:#0e1f2a;border-top:1px solid var(--line)}
+#house-profile .link{margin:0;padding:10px 0}
+#house-profile footer .link{width:auto}
+
+#rail .orb[data-topic=trade]{border-color:#bf86ff;color:#e2c5ff;background:#35214c}
+#rail .orb[data-topic=trade]:hover{background:#50346c}
+#notice-tip[data-topic=trade] strong,:is(#panel,#popups) .event[data-topic=trade] strong{color:var(--topic-color)}
+:is(#panel,#popups) .foreign-place .terrain-facts{margin-top:8px;gap:3px;flex-wrap:wrap}
+#house-profile{height:min(670px,92vh)}
+#house-profile header{padding-block:13px}
+#house-profile nav button{padding-block:10px}
+#house-profile .house-metrics{margin:0 0 10px}
+#house-profile .house-actions{display:grid;gap:5px;margin:3px 0 10px}
+#house-profile .house-actions>details,#house-profile .house-actions>.item{border:1px solid #41515b;background:#162c39;border-radius:5px;padding:0 12px}
+#house-profile .house-actions>details[open]{padding-bottom:10px;border-color:#92774f}
+#house-profile .house-actions summary{font:500 14px "Segoe UI";color:var(--gold);justify-content:flex-start;padding:8px 0}
+#house-profile .house-actions details details{border-top:1px solid var(--line)}
+#house-profile .house-actions details.declaration summary{color:#ffb598}
+#house-profile .house-actions form{margin:5px 0;gap:6px}
+#house-profile .house-actions form button{margin-top:4px}
+#house-profile .house-actions .inline{gap:10px;flex-wrap:wrap}
+#house-profile .house-actions .inline label{flex:1 1 135px}
+#house-profile .house-actions .inline button{flex:1 1 130px}
+#house-profile .house-actions .house-bid .trade-actions{bottom:0;padding:7px}
+#house-profile .house-bid .treaty-party .crest{width:34px;height:40px;font-size:18px}
+#house-profile .house-actions .house-bid .trade-actions label{flex:0 0 auto}
+#house-profile footer{padding-block:7px}
+#house-profile footer .link{flex-shrink:0}
+#house-profile [data-profile-result]{font-size:13px;color:var(--gold);text-align:right}
+
+#house-profile .house-actions>details.house-bid{border-color:#8665ad}
+#house-profile .house-actions .house-bid>summary{color:#e0c2ff}
+#house-profile .house-bid .treaty-stock{overflow:auto;max-height:220px;scrollbar-width:thin}
+#house-profile .house-bid .treaty-grid>div{padding:8px 12px}
+#house-profile .house-bid .treaty-bid h2{margin:4px 0 7px}
+#house-profile .house-bid .treaty-good{padding:2px 0}
+#house-profile[aria-busy=true]{cursor:progress}
+
+#water-inspector{position:absolute;top:calc(var(--top) + 12px);left:64px;background:#102431ee;border:1px solid #6e99a5;border-radius:7px;padding:14px;width:225px;max-height:60vh;overflow:auto;z-index:4;font:13px/1.65 "Segoe UI";color:var(--ivory)}
+#water-inspector strong{font:18px Georgia;color:var(--gold)}
+#water-inspector>button{float:right}
+#water-inspector button{background:#233c4b;border:1px solid var(--line);padding:4px;margin:3px;color:var(--gold)}
+
+#war-window{position:fixed;left:clamp(12px,5vw,76px);bottom:74px;z-index:8;display:flex;flex-direction:column;width:min(610px,calc(100vw - var(--side) - 9vw));max-height:calc(100vh - var(--top) - 90px);background:linear-gradient(145deg,#192f3f,#0e1e29);border:1px solid #987c52;border-radius:7px;color:var(--ivory);box-shadow:0 12px 38px #03101999;font:14px/1.45 "Segoe UI"}
+#war-window header{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line);font:22px Georgia;color:var(--gold)}
+.war-content{padding:8px 18px 18px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#war-window h2{color:var(--gold);font:18px Georgia}
+#war-window small,#war-window label{display:block;color:var(--muted);margin:6px 0}
+#war-window :is(input:not([type=checkbox]),select){width:100%;display:block;min-width:0;background:#10222f;padding:7px;border:1px solid var(--line);border-radius:4px}
+#war-window .inline>*{flex:1;min-width:0}
+#war-window form button{border:1px solid #9b8559;border-radius:4px;padding:7px 12px;margin:5px 0;color:var(--gold)}
+#war-window form button:hover{background:#394551}
+#war-window .crest{max-width:36px}
+#war-window summary{cursor:pointer}
+#house-profile,:is(#panel,#popups) dialog.bargain,#panel[data-name=diplomacy]:not([data-current=Wars]){width:min(980px,94vw)}
+
+:is(#panel,#popups) .trade-outlook{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:#0c1d28;padding:8px 12px;margin-top:8px}
+:is(#panel,#popups) .trade-outlook strong{color:var(--gold)}
+:is(#panel,#popups) .trade-outlook small{display:block}
+@media(max-width:850px){#war-window{left:10px;width:min(500px,92vw)}#modes button{padding:5px}}
+
+:is(#panel,#popups) .selected-vessel{outline:1px solid var(--gold);background:#253c48;padding:10px;border-radius:5px}
+
+#water-inspector small{display:block;color:#aed2df;border-top:1px solid var(--line);padding:6px 0;margin-top:6px}
+
+#gamebar .stock .supply-alert{display:inline-grid;place-items:center;vertical-align:middle;width:14px;height:14px;margin-left:3px;border:1.5px solid #ff495d;border-radius:50%;color:#ff5264;background:#440d1a;font:800 11px/1 "Segoe UI",sans-serif}
+.house-flow tbody tr.supply-critical>:is(th,td){background:#8c1432;color:#fff1f3}
+.house-flow .supply-critical th small{display:block;color:#ffced8;font-weight:600}
+
+#gamebar #review-order{position:fixed;bottom:60px;left:70px;z-index:1511;padding:12px 16px;background:#162735;border:1px solid #ad8b51;border-radius:4px;color:#ffda9f;box-shadow:0 6px 14px #0006}
+#review-order strong{text-decoration:underline;text-underline-offset:3px}
+#gamebar #review-order:is(:hover,:focus-visible){background:#253e4d;border-color:var(--gold)}
+
+/* Weekly shipments grouped by settlement pair. */
+#panel[data-name="trade"] #town-window .panel-controls .estate-tabs {
+  display:flex;flex-wrap:wrap;gap:2px
+}
+#panel[data-name="trade"] #town-window .estate-tabs button {
+  flex:1 0 auto;white-space:nowrap;font-size:13px;padding:8px 5px
+}
+#panel details.route-pair {
+  box-sizing:border-box;padding:0;margin:7px 0;border:1px solid #9bbcd036;
+  border-radius:5px;background:#142733;overflow:hidden
+}
+#panel .route-pair[open] {border-color:#d6af656e}
+#panel .route-pair summary {padding:12px;gap:10px;justify-content:flex-start}
+#panel .route-pair summary:hover,#panel .route-pair[open] summary {background:#ffffff06}
+#panel .route-pair .route-towns {flex:1;min-width:0;overflow-wrap:anywhere}
+#panel .route-pair .route-towns strong {font:16px Georgia;color:var(--ivory)}
+#panel .route-pair .route-towns small {display:block;text-align:left;margin-top:3px}
+#panel .route-pair .route-goods {display:flex;flex-wrap:wrap;gap:5px 12px;max-width:47%;justify-content:flex-end;font-size:13px}
+#panel .route-goods span,#panel .route-caption strong {display:inline-flex;align-items:center;gap:5px}
+#panel .route-goods span {font-variant-numeric:tabular-nums}
+#panel .route-pair .ico {height:16px;width:16px}
+#panel .route-leg {background:#0e1f2a;border-top:1px solid var(--line);padding:11px 14px}
+#panel .route-caption {display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+#panel .route-caption small {margin-left:auto}
+#panel .route-quick {display:grid;grid-template-columns:minmax(50px,1fr) 84px auto 68px 68px;align-items:center;gap:9px;margin:9px 0 0}
+#panel .route-quick :is(button,input,small) {margin:0}
+#panel .route-quick input[type=range] {accent-color:var(--gold);border:0;padding:0;cursor:pointer;background:none}
+#panel .route-quick input[type=number] {box-sizing:border-box;text-align:right;font-variant-numeric:tabular-nums}
+#panel .route-quick button[type=submit]:enabled {color:#10202c;background:var(--gold)}
+#panel .route-links {display:flex;justify-content:flex-end;gap:16px;padding:7px 14px}
+#panel .route-links button {color:var(--gold);font-size:13px}
+@media(max-width:950px) {
+  #panel .route-quick {grid-template-columns:1fr 76px auto}
+  #panel .route-quick button[type=submit] {grid-column:1}
+}
+
+#map-key .terrain-label{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+#map-key .terrain-label + .terrain-label{margin-left:16px}
+#map-key .terrain-label::before{content:"";width:12px;height:12px;background:var(--swatch);border-radius:3px}
+
+#panel[aria-busy="true"] .panel-opening{color:var(--gold);box-shadow:inset 0 3px var(--gold);cursor:progress}
+
+/* Trade workspace */
+#panel[data-current="Trade"] #town-window .panel-body{padding:0;scrollbar-gutter:auto}
+#panel .trade-workspace{font-variant-numeric:tabular-nums;font-size:13px}
+#panel .trade-top{display:grid;grid-template-columns:1fr 1fr}
+#panel .trade-imports{padding:10px 17px 6px;border-right:1px solid #40525c;min-width:0}
+#panel .trade-workspace :is(.trade-label,.trade-import,.trade-path){display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:25px}
+#panel .trade-workspace small{display:inline;margin:0;font-size:12px;line-height:1.2}
+#panel .trade-import{border-top:1px solid #263944}
+#panel .trade-import small{font-size:13px;font-weight:600}
+#panel .trade-workspace .ico{width:16px;height:16px;margin-right:8px}
+#panel .trade-imports strong{font:bold 17px Georgia;color:var(--gold)}
+#panel .trade-workspace :is(.trade-path strong,.transfer-head strong,.trade-label small){white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#panel .trade-editor,#panel .trade-workspace label{min-width:0}
+#panel .trade-editor #export-route{padding:0;margin:0}
+#panel .trade-modes{display:flex;border-bottom:1px solid #394954}
+#panel #export-route .trade-modes button{flex:1;border:none;border-radius:0;color:#bacad4;padding:9px 2px;background:none;min-height:37px}
+#panel #export-route .trade-modes button[aria-pressed=true]{background:#223641;color:var(--gold);box-shadow:inset 0 -2px var(--gold)}
+#panel .trade-inner{padding:9px 16px}
+#panel #export-route #trade-hint:not([hidden]){display:block;font-size:14px;line-height:1.5;padding:10px}
+#panel .trade-path strong{color:var(--gold);font:16px Georgia}
+#panel #export-route #swap-towns,#panel #export-route #max-load{padding:0;min-height:0;border:0;background:none;height:auto;width:auto;flex:0 0 auto;font-size:19px}
+#panel #export-route #max-load{float:right;font-size:12px}
+#panel #export-route label{display:block;font-size:12px;line-height:17px;margin:5px 0}
+#panel #export-route :is(select,input):not([hidden]):not([type=hidden]){display:block;min-height:32px;height:32px;padding:3px 7px;margin:3px 0 0;width:100%;font-size:14px}
+#panel .trade-inputs{display:grid;grid-template-columns:1.2fr 1fr;gap:10px}
+#panel .trade-editor .trade-label{color:var(--muted);min-height:26px}
+#panel .trade-label b{color:#f2e9d8;font-weight:500}
+#panel .trade-save{display:flex;gap:5px;margin-top:4px}
+#panel .trade-save button.primary{flex:1}
+#panel .trade-compare{border-top:1px solid #53636a}
+#panel .trade-workspace .transfer-grid{display:grid;grid-template-columns:24% 13% 26% 13% 24%;align-items:center;text-align:center}
+#panel .transfer-head{height:50px;background:#1d3442;border-bottom:1px solid #40535c}
+#panel .transfer-head>div{display:grid;min-width:0;gap:3px}
+#panel .transfer-head>div:nth-child(2){grid-column:span 3}
+#panel .transfer-head strong{font:bold 15px Georgia;color:#fff0d7}
+#panel .trade-stock{display:grid;grid-template-columns:55% 45%;align-items:center;text-align:right}
+#panel .trade-stock>*{padding-right:14px}
+#panel .trade-workspace button.transfer-grid{color:#f4eee2;background:transparent;border:0;border-radius:0;border-bottom:1px solid #253946;min-height:23px;height:23px;width:100%;padding:0;margin:0;font:13px "Segoe UI",sans-serif;opacity:1}
+#panel button.transfer-grid:disabled{cursor:default}
+#panel .transfer-grid .trade-stock b{font-weight:400}
+#panel .transfer-grid .trade-stock small{font-size:13px}
+#panel button.transfer-grid .trade-stock{height:100%;border-inline:1px solid #334853}
+#panel .trade-workspace button.transfer-grid:enabled:hover{background:#1b3341}
+#panel .trade-workspace button.transfer-grid[aria-pressed=true]{background:#293e47;box-shadow:inset 3px 0 var(--gold)}
+#panel .transfer-good{text-align:left;padding-left:12%}
+#panel .trade-extras{padding:2px 16px;margin:0}
+#panel .trade-extras>summary{padding:0;line-height:21px}
+#panel .trade-extras summary span{color:var(--muted);margin-left:12px;font-size:12px}
+@media(max-width:1150px){
+ #panel .trade-top{grid-template-columns:42% 58%}
+ #panel .trade-workspace .trade-imports{padding-inline:6px}
+ #panel .trade-stock>*{padding-right:4px}
+ #panel .trade-workspace .transfer-good{padding:0}
+ #panel .trade-workspace .transfer-grid{grid-template-columns:24% 11% 30% 11% 24%}
+}
+
+#panel #export-route button{margin:0}
+#panel #export-route .trade-save button{width:auto;min-height:33px;padding:4px 12px}
+#panel #export-route .trade-save button.primary{background:#e4be7c;color:#15202a;font-weight:600}
+#panel #export-route .trade-save #cancel-edit{flex:0 0 auto}
+#panel .trade-workspace [data-resource] .ico{color:var(--trade-ink,var(--gold))}
+.trade-workspace [data-resource="Wood"]{--trade-ink:#91c7af}
+.trade-workspace :is([data-resource="Stone"],[data-resource="Metal"],[data-resource="Slabs"]){--trade-ink:#b4c9db}
+.trade-workspace :is([data-resource="Metal Ore"],[data-resource="Planks"]){--trade-ink:#e0ab88}
+.trade-workspace :is([data-resource="Precious Ore"],[data-resource="Luxuries"]){--trade-ink:#dcc2fa}
+#panel #export-route #max-load{margin:0}
+
+#panel .trade-workspace button.transfer-grid:has(.trade-periods span + span){height:auto}
+#panel .trade-periods span{display:block;line-height:18px}
+#panel .trade-periods{min-width:0;overflow-wrap:anywhere}

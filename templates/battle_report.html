@@ -1,0 +1,9 @@
+<details {{ "open" if loop.first }}><summary>Battle of {{ b.place }} <b>{% if b.rebellion %}{{ 'Ruler deposed' if b.won else 'Revolt defeated' }}{% else %}{{ b.attacker if b.won else b.defender }} {{ 'captured' if b.won else 'held' }}{% endif %}</b></summary>
+<small>{{ b.date }} · Defense bonus +{{ b.bonus }}%</small>
+{% for house,force,power,loss in [((b.attackers|join(" + ") if b.attackers else b.attacker),b.attacking,b.attack,b.lost_a),(b.defender,b.defending,b.defense,b.lost_d)] %}
+<p>{{ house }} · {{ force.values()|sum }} deployed · {{ power }} power · {{ loss }} lost<small>{{ roster(force) }}</small></p>
+{% endfor %}
+{% if b.prisoners %}<small>Prisoners among losses · {{ roster(b.prisoners) }}</small>
+<button data-war-nav="prisoners" class="link">Review ransoms →</button>{% endif %}
+{% if b.retreat %}<p>Retreated to {{ b.retreat }} · {{ roster(b.fled) }}</p>{% endif %}
+<button class="link" data-panel="province" data-province="{{ b.province }}">Inspect {{ b.place }} →</button></details>

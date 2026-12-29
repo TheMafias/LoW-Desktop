@@ -1,0 +1,45 @@
+{% macro roster(force) -%}
+{% for key,n in force.items() if n %}{{ n }} × {{ units.get(key,{}).get('name',key) }}{{ ' · ' if not loop.last }}{% else %}None{% endfor %}
+{%- endmacro %}
+{% macro local_garrison() %}
+<h2>Garrison <em>{{ number(free.values()|sum) }} soldiers</em></h2>
+{% for uid,n in free.items() if n %}<div class="command-row"><span>{{ units.get(uid,{}).get("name",uid) }}<small>{{ 'Local defense' if uid=='militia' else 'Available for deployment' }}</small></span><strong>{{ number(n) }}</strong></div>{% else %}<p>No unassigned troops here.</p>{% endfor %}
+{% if free %}
+<button type="button" class="primary raise-army" data-muster>Form army</button>
+<button type="button" class="raise-army" data-muster="disband-dialog">Disband troops</button>
+<dialog class="muster" id="disband-dialog" aria-labelledby="disband-title">
+<form method="post" action="{{ origin }}" data-roster data-return="1">
+{{ order('disband_troops') }}
+<div class="pair"><strong id="disband-title">Disband troops · {{ focus.name }}</strong>
+<button type="button" data-dismiss aria-label="Close">×</button></div>
+<p>Each soldier returns to the town shown below. Troops assigned to armies stay in service.</p>
+<div class="allocation head"><span>Troops and home town</span><span data-source>Remaining</span><span>Disband</span></div>
+{% for uid,homes in returning.items() %}{% for pid,n in homes.items() %}
+{% set name=units.get(uid,{}).get('name',uid) %}{% set home=index.get(pid,{}).get('name',pid) %}
+<div class="allocation" data-uid="{{ uid }}" data-start="0" data-free="{{ n }}">
+<span>{{ name }}<small>{{ home }}</small></span><b>{{ n }}</b>
+<div><button type="button" data-step="-1" aria-label="Fewer {{ name }} from {{ home }}">−</button>
+<input name="return:{{ uid }}:{{ pid }}" type="number" min="0" max="{{ n }}" value="0" required aria-label="{{ name }} from {{ home }}">
+<button type="button" data-step="1" aria-label="More {{ name }} from {{ home }}">+</button></div></div>
+{% endfor %}{% endfor %}
+<div class="pair"><b data-total></b><button type="submit" class="primary" disabled>Disband troops</button></div>
+<small class="loss" role="alert"></small>
+</form></dialog>
+{% with group=none,town=focus %}{% include 'roster_dialog.html' %}{% endwith %}
+{% endif %}
+
+<h2>Stationed armies</h2>
+{% for a in formations %}<div class="command-row">{{ crest(banners[a.id].house) }}<span>{{ a.name }}<small>{{ roster(a.force) }}</small></span><button data-army="{{ a.id }}">Manage ›</button></div>
+{% else %}<p>No armies stationed here.</p>{% endfor %}
+{% for h in houses if h.name in allied_visitors and focus.id in allied_visitors[h.name].towns %}
+{% if loop.first %}<h2>Visiting troops</h2>{% endif %}
+<div class="command-row">{{ crest(h) }}<span>House {{ h.name }}<small>{% for g in focus.foreign_units if g.owner_house==h.name %}{{ g.count }} {{ units[g.unit_id].name }}{{ ' · ' if not loop.last }}{% endfor %}</small></span>
+<form action="/api/allies/{{ h.id }}/withdraw" method="post"><input type="hidden" name="town" value="{{ focus.id }}"><button>Request withdrawal</button></form></div>
+{% set permitted=focus.get("supply_guests",{}).get(h.name)==focus.house %}
+<form action="/api/allies/{{ h.id }}/supplies/{{ focus.id }}" method="post"><button name="allow" value="{{ 0 if permitted else 1 }}">{{ 'Revoke supplies for' if permitted else 'Allow emergency supplies for' }} {{ h.name }}</button></form>
+{% endfor %}
+{% endmacro %}
+<section data-section="Organize">
+{% include 'army_overview.html' %}
+</section>
+{% include 'recruitment.html' %}

@@ -1,0 +1,113 @@
+{% set path='/api/intrigue/' ~ court.id ~ '/' %}
+{% macro act(action,key,label,warning='') %}
+<form method="post" action="{{ path }}{{ action }}" {% if warning %}title="{{ warning }}"{% endif %}>
+{{ fields(key) }}<button>{{ label }}</button>
+</form>
+{% endmacro %}
+{% if not editable %}
+<p>Private loyalties are visible only to the ruling house.</p>
+{% else %}
+{% if house_plots %}
+<section data-section="Plots">
+<div class="place">
+<small>{{ court.name }} · {{ number(court.treasury|default(0)) }} gold</small>
+<h2>{{ ruler.name }}’s court</h2>
+<div class="pair"><span>Unrest · {{ pressure }}/40</span><span>Review · {{ next_council }}</span></div>
+<meter max="40" low="12" high="25" optimum="0" value="{{ pressure }}" aria-label="Provincial unrest"></meter>
+</div>
+{% if plot and plot.leader in nobles %}
+{% set leader=nobles[plot.leader] %}
+<section class="crisis">
+<strong>{{ 'Treasury theft' if plot.kind=='theft' else 'Open rebellion' if plot.due-today<=14 else 'Claim to house leadership' }}</strong>
+<p>{{ leader.name }} · {{ leader.loyalty }} loyalty</p>
+<small>Resolves {{ day_label(plot.due) }} · {{ plot.due-today }} days left</small>
+<meter min="0" max="{{ plot.due-plot.start }}" value="{{ today-plot.start }}" aria-label="Plot progress"></meter>
+{% if odds %}
+<p>{{ odds.count }} militia against {{ seat.name }}</p>
+<div class="stats"><span>Rebel power <b>{{ odds.attack }}</b></span><span>Garrison power <b>{{ odds.defense }}</b></span></div>
+<small>Supporters · {% for key in odds.allies %}{{ nobles[key].name }}{{ ', ' if not loop.last }}{% else %}None{% endfor %}</small>
+<p class="{{ 'loss' if odds.attack>odds.defense else 'gain' }}">{{ 'The ruler would be deposed.' if odds.attack>odds.defense else 'The garrison would hold.' }}</p>
+<button class="link" data-panel="military" data-province="{{ seat.id }}">Manage {{ seat.name }}’s garrison →</button>
+{% elif plot.kind=='theft' %}<p>Up to 250 gold is at risk.</p>{% endif %}
+<p>Restore loyalty to {{ settle }}, settle the dispute or expose the plot before the deadline.</p>
+{% if plot.evidence %}{{ act('expose',leader.id,'Expose plot','Remove the leader from office at the cost of 15 bond points?') }}
+{% elif not family.scheme and today+14 < plot.due %}
+{{ act('inquire',leader.id,'Gather evidence · 2 reviews') }}
+{% endif %}
+{{ act('settle',leader.id,'Settle dispute · 200 gold','Pay 200 gold to end this plot?') }}
+</section>
+{% elif family.calm_until|default(0)>today %}
+<p class="gain">No new plots until {{ day_label(family.calm_until) }}.</p>
+{% else %}<div class="item"><strong class="gain">No active plot</strong><small>Nobles below {{ threshold }} loyalty can conspire at the next weekly review.</small></div>{% endif %}
+</section>
+{% endif %}
+<section data-section="Loyalty">
+{% if family.scheme %}
+<h2>Court operation</h2>
+<div class="item"><strong>{{ schemes[family.scheme.kind] }} · {{ people[family.scheme.target].name }}</strong>
+<small>Due {{ day_label(family.scheme.due) }}</small>
+{{ act('cancel',family.scheme.target,'Cancel operation') }}</div>
+{% endif %}
+<h2>Loyalty <em>Lowest first</em></h2>
+{% for n in nobles.values()|sort(attribute='loyalty') %}
+<details class="loyalty" style="--loyalty:{{ n.loyalty }}%">
+<summary><span>{{ n.name }}</span><b class="{{ 'loss' if n.loyalty<threshold else 'gain' if n.loyalty>=settle }}">{{ n.loyalty }}/100</b></summary>
+{{ identity(people[n.id]) }}
+<div class="stats">{% for label,value in n.factors.items() if value %}<span>{{ label }} {{ delta(value) }}</span>{% endfor %}</div>
+{% if n.ties %}<small>Personal ties</small>
+<div class="stats">{% for tie in n.ties %}<span>{{ tie.name }} · {{ 'Friend' if tie.value>=8 else 'Rival' if tie.value<=-8 else 'Neutral' }} {{ delta(tie.value) }}</span>{% endfor %}</div>{% endif %}
+{% if family.gifts|default({}) and family.gifts.get(n.id,0)>today %}
+<small>Next gift · {{ day_label(family.gifts[n.id]) }}</small>
+{% elif n.factors['Ruler bond']<50 %}{{ act('gift',n.id,'Gift · 75 gold · +20 bond') }}{% endif %}
+{% if not family.scheme %}
+{{ act('sway',n.id,'Win support · +18 bond') }}
+{% if n.ties %}<form action="{{ path }}mediate" method="post">{{ fields(n.id) }}
+<label>Reconcile with<select name="other">{% for tie in n.ties %}<option value="{{ tie.id }}">{{ tie.name }}</option>{% endfor %}</select></label>
+<button>Mediate · +25 mutual bond</button>
+</form>{% endif %}
+{% endif %}
+</details>
+{% else %}<p>No other adults at court.</p>{% endfor %}
+<p>One operation at a time, each taking two reviews. Winning support clears neglect. Mediation also grants both nobles +8 bond with the ruler.</p>
+</section>
+<section data-section="Realm">
+<h2>Foreign operations</h2>
+{% if not family.scheme %}
+{% for action,targets in [('justify',claims),('agitate',agitators)] if targets %}
+<details class="operation"><summary>{{ schemes[action] }}<small>75 gold</small></summary>
+<form method="post" action="{{ path }}{{ action }}">
+<input type="hidden" name="ruler" value="{{ ruler.id }}">
+{% if action=='justify' %}
+<label>Justification<select name="enemy">{% for id,house,cause in targets %}<option value="{{ id }}">{{ house }} · {{ cause }}</option>{% endfor %}</select></label>
+<small>Fabricate a claim on one settlement. Taking more land can anger other houses. A throne claim lets you overthrow the king at his seat.</small>
+{% else %}
+
+<label>Noble house<select name="enemy">{% for h in targets %}<option value="{{ h.id }}">{{ h.name }} · {{ h.allegiance }} allegiance</option>{% endfor %}</select></label>
+<small>Reduce allegiance by 35 and block royal gifts for 21 days.</small>
+{% endif %}
+<label>Agent · 55 loyalty required<select name="member" required>{% for n in nobles.values() if n.loyalty>=settle %}<option value="{{ n.id }}">{{ n.name }} · {{ n.loyalty }}</option>{% endfor %}</select></label>
+<button>{{ schemes[action] }} · 75 gold</button>
+</form></details>
+{% endfor %}
+<p>Operations take two weekly reviews. Keep the agent loyal and the claim target neutral.</p>
+{% else %}<p>Finish or cancel your current operation in Loyalty first.</p>{% endif %}
+<button class="link" data-panel="diplomacy">Review war reasons in Diplomacy →</button>
+{% if house_plots %}
+<details class="operation"><summary>Back a claimant<small>150 gold</small></summary>
+{% if opponents and not family.scheme %}
+<form method="post" action="{{ path }}subvert" title="Commit 150 gold to the claimant? Peace or a change of claimant can end the operation without a refund.">
+<input type="hidden" name="ruler" value="{{ ruler.id }}">
+<label>Enemy claimant<select name="enemy">{% for id,house,name in opponents %}<option value="{{ id }}">{{ name }} · {{ house }}</option>{% endfor %}</select></label>
+<label>Agent · 55 loyalty required<select name="member" required>{% for n in nobles.values() if n.loyalty>=settle %}<option value="{{ n.id }}">{{ n.name }} · {{ n.loyalty }}</option>{% endfor %}</select></label>
+<button>Back claimant · 150 gold</button>
+</form>
+<p>After two reviews the claimant begins a six-week bid for the enemy house leadership. Your agent must stay loyal and the war must continue until then.</p>
+{% else %}<p>During war, use a free operation to back an adult claimant in an enemy court without an active plot or cooldown.</p>{% endif %}
+</details>
+{% endif %}
+<h2>Provincial unrest <em>Average {{ pressure }}</em></h2>
+{% for p,value in burdens %}<button class="holding" data-panel="province" data-province="{{ p.id }}"><span>{{ p.name }}<small>{{ p.tax_rate }}% tax · {{ p.soldiers }} stationed</small></span>{{ value }}/40 ›</button>{% endfor %}
+<p>High taxes, food deficits and low prosperity raise unrest. Garrison units reduce it. Overlooked claimants resent being passed over. An office adds 16 loyalty.</p>
+
+<button class="link" data-panel="dynasty" data-court="{{ court.id }}">Manage council appointments →</button></section>
+{% endif %}

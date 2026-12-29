@@ -1,0 +1,18 @@
+{% extends "layout.html" %}
+
+{% block title %}{{ heading }}{% endblock %}
+
+{% block content %}
+<section class="province-page">
+    <header class="province-header">
+        <h1>{{ heading }}</h1>
+        <p class="province-house">{{ warning }}</p>
+    </header>
+
+    <div class="province-card">
+        <form method="post">
+            <button class="map-btn" type="submit">{{ button }}</button>
+        </form>
+    </div>
+</section>
+{% endblock %}

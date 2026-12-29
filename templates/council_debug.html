@@ -1,0 +1,100 @@
+<details class="yield-help">
+<summary>AI inspection · Week {{ inspection.turn // 7 }}</summary>
+{% set plan = inspection %}{% set state = plan.assessment %}
+<h2>{{ plan.name }} · {{ plan.rank }}</h2>
+<b>{{ plan.ambitions[0] }}</b><small>{{ plan.ambitions[1:]|join(' · ') }}</small>
+<p>{{ plan.objective }} · {{ plan.stage }}</p>
+{% if plan.project %}
+{% set r=plan.readiness %}{% set j=plan.project %}
+<h2>{{ plan.personality|join(' · ') }}</h2>
+<p>{{ r.phase }} · Since week {{ j.phase_since//7 }}</p>
+<small>{{ j.current }} / {{ j.target }} {{ j.unit }} · {{ j.action }}{% if j.focus %} · {{ j.focus }}{% endif %}</small>
+{% for key in ['military','economy','support','overall'] %}
+<div class="pair">{{ key|title }} <b>{{ r[key] }}%</b></div>
+{% endfor %}
+{% for reason in r.reasons %}<small class="loss">{{ reason }}</small>{% endfor %}
+{% if r.backers %}<small>Likely banners · {{ r.backers|join(', ') }}</small>{% endif %}
+{% for rival,result in plan.get('lessons',{}).items() %}
+<small>{{ rival }} · {{ result.failures }} unsuccessful offensives · {{ result.losses }} units lost · −{{ result.penalty }} war score{% if result.recover %} · Rebuilding{% endif %}</small>
+{% endfor %}
+{% for option in plan.opportunities %}
+<details><summary>Week {{ option.turn//7 }} · {{ option.target }} · {{ option.decision }} ({{ option.score }})</summary>
+{% for factor,n in option.factors.items() %}<small>{{ factor }} · {{ "%+d"|format(n) }}</small>{% endfor %}
+<small>Current threshold · {{ plan.war_threshold }}</small></details>
+{% endfor %}
+{% for event in plan.chronicle %}<small>Week {{ event.turn//7 }} · {{ event.name }} · {{ event.result }} · {{ event.goal }}</small>{% endfor %}
+{% endif %}
+<details><summary>Needs and priorities</summary>
+{% for name,weight in plan.priorities.items() %}<div class="pair">{{ name }} <b>{{ weight }}</b></div>{% endfor %}
+</details>
+<details><summary>House assessment</summary>
+{% for name,value in state.health.items() %}<div class="pair">{{ name|title }} <b>{{ value }} / 100</b></div>{% endfor %}
+<small>{{ state.workers }} workers · {{ state.jobs }} jobs · {{ state.troops }} stationed · {{ state.treasury }} gold</small>
+{% for r in state.risks %}<small class="loss">{{ r.town }} · {{ r.good }} · {% if r.weeks is not none %}{{ r.weeks }} weeks left{% else %}below reserve{% endif %}</small>{% endfor %}
+</details>
+{% if plan.budget %}
+<details><summary>Economic council · {{ plan.crisis }}</summary>
+{% set b=plan.budget %}
+{% if trade_budget %}
+<h2>Annual trade budget</h2>
+<div class="pair">Projected import budget <b>{{ number(trade_budget.limit) }} gold</b></div>
+<small>Paid {{ number(trade_budget.paid) }} · Committed {{ number(trade_budget.reserved) }} · Available for new deals {{ number(trade_budget.available) }}</small>
+{% endif %}
+<div class="pair">Next settlement taxes <b>{{ number(b.taxes) }}</b></div>
+<div class="pair">Vassal payments <b>{{ number(b.incoming) }}</b></div>
+<div class="pair">Owed to liege <b>{{ number(b.dues) }}</b></div>
+<div class="pair">Expected annual taxes after dues <b>{{ number(b.annual) }}</b></div>
+<div class="pair">Gold reserve <b>{{ number(b.reserve) }}</b></div>
+<small>Includes {{ number(b.tribute) }} tribute owed. This year · {{ number(b.sales) }} in sales and {{ number(b.spent) }} spent outside feudal taxes.</small>
+<small>Surplus food covers {{ plan.campaign_weeks }} weeks for stationed professional troops at 25 rations each. Supply routes still matter.</small>
+{% if plan.policy %}
+<details><summary>Economic plan · next 52 weeks</summary>
+<small>Reviewed {{ day_label(plan.policy.review) }}. Targets cover consumption and a reserve after using existing stocks. Value is relative to the base price.</small>
+{% for good,row in plan.policy.annual.items() %}
+<div class="pair"><b>{{ icon(good) }} {{ good }}</b><span>×{{ plan.policy.prices[good] }}</span></div>
+<small>Expected {{ number(row.forecast) }} · Need {{ number(row.target) }} · Reserve {{ number(row.reserve) }}</small>
+{% if good in plan.policy.imports %}<small>Prefer reliable imports to local expansion.</small>{% endif %}
+{% for seller,n in plan.policy.suppliers.get(good,{}).items() %}
+<small>{{ seller }} · {{ n }} recent imports, weighted by recency · dependence {{ plan.policy.dependency[seller] }}/100</small>
+{% endfor %}
+{% endfor %}
+</details>
+{% endif %}
+{% for pid,town in state.towns.items() %}
+<details><summary>{{ town.name }} · {{ town.crisis }}</summary>
+<b>{{ town.role }}</b>
+<small>{{ number(town.jobs) }} jobs · {{ number(town.workers) }} workers</small>
+{% if town.focus %}<small>Preferred supplier of {{ town.focus|join(', ') }}</small>{% endif %}
+{% for gap in shortfalls if gap.town==pid %}
+<small>{{ gap.good }} · {{ gap.shortage }} short after scheduled shipments · {% if gap.domestic %}{{ gap.domestic }} sourced in-house · {% endif %} {% if gap.supplier %}{{ gap.tier }} · {{ gap.amount }} requested from {{ gap.supplier }}{% else %}No new request{% endif %}</small>
+{% endfor %}
+<h2>Reserve targets</h2>
+{% for key,target in town.targets.items() if target or town.production.get(key) or town.use.get(key) %}
+<div class="pair"><span>{{ icon(key) }} {{ key }}</span><b>{{ number(town.stock.get(key,0)) }} / {{ number(target) }}</b></div>
+<small>+{{ number(town.production.get(key,0)) }} made · −{{ number(town.use.get(key,0)) }} used{% if town.committed.get(key) %} · {{ number(town.committed[key]) }} committed{% endif %}{% if town.first.get(key) %} · shortage in {{ town.first[key] }}w{% endif %}</small>
+{% endfor %}
+<h2>Local outlook</h2>
+<small>Opening reserves after local activity and commitments, before future shipments. Negative numbers show unmet demand.</small>
+{% for week,estimate in town.outlook.items() %}
+<div class="item"><b>In {{ week }} weeks</b>
+{% for key,qty in estimate.items() %}<div class="pair">{{ key }}<b class="{{ 'loss' if qty<0 }}">{{ number(qty) }}</b></div>{% endfor %}
+</div>{% endfor %}
+<h2>Construction</h2>
+{% if town.pipeline %}<small>Planned order · {{ town.pipeline|join(' → ') }}</small>{% endif %}
+{% for c in town.projects %}<div class="line">{{ c.name }} <b>{{ c.score }} pts</b></div>
+{% if c.missing %}<small>Saving for {% for k,n in c.missing.items() %}{{ number(n) }} {{ k }}{{ ', ' if not loop.last }}{% endfor %}</small>{% endif %}
+{% else %}<small>No new project proposed.</small>{% endfor %}
+{% for c in town.rejected %}<small>{{ c.name }} · {{ c.why }}</small>{% endfor %}
+</details>
+{% endfor %}
+</details>
+{% endif %}
+<details><summary>Relationships and memories</summary>
+{% for name,v in plan.views.items() %}<details><summary>{{ name }} · Opinion {{ v.opinion }}</summary>
+{% for k,n in v.items() %}<div class="pair">{{ k|title }} <b>{{ n }}</b></div>{% endfor %}
+{% for m in plan.memories if m.other==name %}<small>Week {{ m.turn//7 }} · {{ m.event }} · {{ '%+d'|format(m.value) }}</small>{% endfor %}
+</details>{% endfor %}
+</details>
+<h2>Recent decisions</h2>
+{% for e in plan.history %}<div class="item"><small>Week {{ e.turn//7 }} · {{ 'Rejected' if e.rejected else 'Chosen' }}</small>{{ e.text }}</div>{% endfor %}
+</details>

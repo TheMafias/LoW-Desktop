@@ -1,0 +1,307 @@
+/* Reserve the resource bar, map controls and settlement column on desktop. */
+#atlas {
+  --window-left: clamp(66px, 5.5vw, 120px);
+  --window-right: calc(var(--side) + clamp(20px, 4vw, 100px));
+  --window-top: calc(var(--top) + 22px);
+  --window-bottom: 74px;
+  --window-width: calc(100vw - var(--window-left) - var(--window-right));
+  --window-height: calc(100dvh - var(--window-top) - var(--window-bottom));
+}
+#atlas.closed { --window-right: var(--window-left) }
+#popups dialog:where(#house-profile,.muster), #war-window, #atlas #decree {
+  position:fixed;
+  inset:var(--window-top) var(--window-right) var(--window-bottom) var(--window-left);
+  margin:auto;
+  width:min(1600px,var(--window-width));
+  max-width:none;
+  max-height:var(--window-height);
+  font:15px/1.45 "Segoe UI",sans-serif;
+  --muted:#b8c9d0;
+  scrollbar-width:thin;
+  overscroll-behavior:contain;
+}
+#popups #house-profile, #popups dialog.bargain { height:min(1050px,var(--window-height)) }
+#popups dialog.bargain { padding:20px 24px }
+#popups dialog :is(small,label,p,em), #popups dialog .pair {font-size:14px}
+#popups dialog :is(input,select,button) {font-size:15px}
+#popups dialog :is(input,select) {min-width:0}
+#house-profile header {padding-block:10px}
+#house-profile .insignia {width:21%;gap:4px}
+#house-profile .crest {width:48px;height:55px;font-size:27px}
+#house-profile .house-intro>strong {font:25px/1.3 Georgia}
+#house-profile .house-line {font-size:14px;line-height:1.5}
+#house-profile .house-pages {padding:12px 22px 20px;overscroll-behavior:contain}
+#house-profile .house-metrics>div {display:flex;align-items:center;gap:14px;font-size:14px}
+#house-profile .house-metrics b {font-size:21px}
+#house-profile .house-actions {gap:8px}
+#house-profile .house-actions summary {font-size:15px;padding:10px 0}
+#house-profile .house-actions .house-bid>summary small {margin-left:auto;font-weight:400}
+#house-profile .house-actions .house-bid[open] {padding:0 14px 12px}
+#house-profile footer {padding:3px 22px}
+#house-profile .house-grid {padding-block:10px}
+#house-profile .house-grid:hover {background:#ffffff08}
+
+/* Keep the trade terms, town stocks and market in the same reading order. */
+#popups .bargain form {display:grid;gap:10px;grid-template-columns:minmax(0,1fr);margin:8px 0 0}
+#popups .bargain .trade-opening {color:#f7e2b8;padding:0 0 0 10px;border-left:3px solid #c3a2e8}
+#popups .trade-workspace {display:grid;gap:12px;grid-template-columns:1fr 1fr 1.23fr}
+#popups .trade-workspace>div {min-width:0;display:flex;flex-direction:column;gap:10px}
+#popups .trade-workspace :is(.trade-local,.trade-proposal,.trade-outlook) {border:1px solid var(--line);background:#0c1d28;border-radius:5px}
+#popups .bargain .trade-outlook {display:flex;flex:1;flex-direction:column;padding:12px 14px;gap:12px;margin:0}
+#popups .bargain .trade-outlook>div+div {border-top:1px solid var(--line);padding-top:10px}
+#popups .bargain .trade-outlook strong {display:block;font:18px Georgia;color:var(--gold);margin-bottom:6px}
+#popups .bargain .trade-outlook small {line-height:1.65}
+#popups .bargain .treaty-party {gap:12px;min-height:80px;padding:8px 14px}
+#popups .bargain .trade-proposal .treaty-party {text-align:right}
+#popups .bargain .treaty-party select {margin-top:3px;padding:5px 8px}
+#popups .bargain :is(.treaty-stock,.treaty-bid) {padding:0 14px 10px;min-width:0}
+#popups .bargain .treaty-party strong {font:19px Georgia}
+#popups .bargain .treaty-party .crest {width:39px;height:46px;font-size:22px}
+#popups .bargain .treaty-stock {max-height:none;overflow:visible}
+#popups .bargain .trade-workspace h2 {font:18px Georgia;text-transform:none;letter-spacing:0}
+#popups .bargain .treaty-stock h2 {justify-content:space-between;margin:0 0 7px}
+#popups .bargain .treaty-good {font-size:14px;padding:3px 0;line-height:18px}
+#popups .bargain .treaty-bid h2 {margin:14px 0 8px}
+#popups .bargain .treaty-bid h2:first-child {margin-top:0}
+#popups .bargain .trade-impact {margin:0;font-size:14px;grid-template-columns:1fr auto auto}
+#popups .bargain .trade-confirm {display:grid;gap:6px;margin-top:auto;padding:12px;border-top:1px solid var(--line);background:#152c39}
+#popups .bargain .trade-confirm .trade-actions {position:static;padding:0;display:flex;flex-wrap:nowrap;align-items:center;background:none}
+#popups .bargain .trade-confirm .trade-actions button {flex:1 1 0;margin:0;min-height:40px}
+#popups .bargain .trade-confirm .trade-actions label {margin:0;flex:0 0 auto}
+#popups .trade-confirm small {text-align:center}
+
+/* Short decisions and troop pickers only need as much height as their rows. */
+#popups dialog.muster:not(.bargain) {width:min(840px,var(--window-width));padding:26px 32px}
+#popups .muster:not(.bargain) .allocation {grid-template-columns:minmax(0,1fr) 24% 155px;gap:14px}
+#popups .muster .allocation>div {grid-template-columns:38px 1fr 38px}
+#popups .muster .allocation:not(.head) {border-bottom:1px solid var(--line);padding:0 0 10px}
+#popups .muster .allocation :is(button,input) {min-height:35px}
+#atlas dialog#decree {width:min(740px,var(--window-width));z-index:12;font:16px/1.5 "Segoe UI";padding:28px}
+#decree section p {font-size:15px;grid-template-columns:135px 1fr}
+#war-window {bottom:var(--window-bottom);top:auto;max-height:var(--window-height)}
+#war-window .war-front {display:grid;grid-template-columns:1fr 1fr;gap:24px}
+#war-window .war-front>div {min-width:0;background:#102330;padding:0 18px 16px;border-radius:5px}
+#war-window .war-front meter {width:100%}
+#war-window .war-front details {border-top:1px solid var(--line);padding:10px 0}
+#war-window .war-front summary {color:var(--gold)}
+#war-window .war-front h2 {margin:18px 0 8px}
+#war-window .war-front :is(label,small) {font-size:14px}
+#war-window .conflict>summary {justify-content:flex-start;gap:14px}
+#war-window .conflict>summary strong {margin-left:auto}
+#war-window .conflict>summary small {margin:0}
+#war-window .war-content {padding-inline:22px}
+
+@media(max-width:1450px) {
+  #atlas {--window-right:calc(var(--side) + 16px);--window-top:calc(var(--top) + 10px)}
+}
+@media(max-width:1210px), (max-height:660px) {
+  #atlas {--window-right:calc(var(--side) + 10px);--window-left:14px;--window-top:16px;--window-bottom:16px}
+  #war-window {bottom:64px;max-height:calc(100dvh - var(--top) - 76px)}
+}
+@media(max-height:850px) {
+  #house-profile header {padding-block:7px}
+  #house-profile .insignia {gap:2px}
+  #house-profile .crest {width:37px;height:43px;font-size:22px}
+  #house-profile .house-intro>strong {font-size:21px}
+  #house-profile nav button {padding-block:7px}
+  #house-profile .house-pages {padding:8px 14px}
+  #house-profile .house-line {font-size:13px}
+  #house-profile .house-metrics {margin-bottom:5px}
+}
+@container (max-width:915px) {
+  #popups .trade-workspace {grid-template-columns:1fr 1.2fr}
+  #popups .trade-workspace>.trade-context {grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr}
+
+  #popups .bargain .trade-outlook {display:grid;grid-template-columns:1fr 1fr;padding:10px 12px}
+  #popups .bargain .trade-outlook>div+div {border:0;padding:0}
+  #popups .bargain .treaty-stock {overflow:auto;max-height:300px}
+}
+@container (max-width:660px) {
+  #popups .trade-workspace,#popups .trade-workspace>.trade-context {grid-template-columns:minmax(0,1fr)}
+  #house-profile .house-metrics>div {display:block}
+  #house-profile .house-actions .house-bid>summary {flex-wrap:wrap}
+  #house-profile .house-intro {padding-left:10px}
+  #popups .muster:not(.bargain) .allocation {grid-template-columns:minmax(0,1fr) 22% 120px;gap:6px}
+  #popups .bargain .trade-confirm .trade-actions {flex-wrap:wrap}
+}
+
+#popups .trade-proposal {container-type:inline-size}
+@container (max-width:390px) {
+  #popups .bargain .trade-confirm .trade-actions {display:grid;grid-template-columns:1fr 1fr}
+  #popups .bargain .trade-confirm .trade-actions label {grid-row:1;grid-column:1/-1;justify-self:center}
+  #popups .bargain .trade-confirm .trade-actions button {height:100%}
+}
+@media(min-width:981px) and (max-height:850px) {
+  #popups .bargain .treaty-good {padding:1px 0}
+  #popups .bargain .treaty-party {min-height:70px;padding-block:5px}
+  #popups .bargain .treaty-bid h2 {margin:6px 0}
+  #popups .bargain .trade-confirm {padding:7px 10px;gap:3px}
+  #popups .bargain .trade-outlook {padding:8px 12px;gap:6px}
+  #popups .bargain .trade-outlook small {line-height:1.4}
+  #popups .bargain .trade-outlook>div+div {padding-top:6px}
+  #popups .trade-workspace>div {gap:6px}
+  #popups .bargain form {margin-top:0;gap:6px}
+}
+
+#popups {display:contents}
+#popups dialog {z-index:8;white-space:normal;overflow-wrap:anywhere;container-type:inline-size}
+#war-window {container-type:inline-size}
+@container (max-width:850px) {
+  #war-window .war-front {grid-template-columns:minmax(0,1fr)}
+}
+#atlas #war-window {width:min(1600px,var(--window-width));left:var(--window-left)}
+#atlas:has(#decree[open]) :is(#popups dialog,#war-window) {visibility:hidden}
+
+/* Settlement work stays on the map while reserves remain in the sidebar. */
+#panel[data-inline-town] > .province-fixed {flex:1;max-height:none;min-height:0}
+#town-window {
+  position:fixed;left:clamp(57px,4.25vw,86px);top:calc(var(--top) + 14px);bottom:56px;
+  container-type:inline-size;width:min(710px,calc(100vw - var(--side) - 104px));z-index:5;
+  display:flex;flex-direction:column;min-width:0;background:#11232f;
+  border:1px solid #aa915e;border-radius:7px;box-shadow:0 10px 36px #0007;
+}
+#town-window>header {display:flex;align-items:center;justify-content:space-between;
+  padding:10px 16px;font:20px Georgia;color:var(--gold);border-bottom:1px solid var(--line);
+  background:linear-gradient(115deg,#233947,#152834);border-radius:7px 7px 0 0}
+#town-window>header button {padding:3px 8px;font-size:21px}
+#panel #town-window .panel-body {padding:12px 18px 24px;scrollbar-gutter:stable;overscroll-behavior:contain;flex:1}
+#panel #town-window .panel-controls {padding:6px 12px}
+#panel #town-window .estate-tabs button {font-size:14px;padding:8px 3px}
+#panel #town-window .panel-body>h2:first-child {margin-top:0}
+@media(max-width:1150px) {
+  #town-window {width:min(535px,calc(100vw - var(--side) - 76px))}
+}
+
+/* The two construction lists share a header and scroll independently. */
+#town-window > :is(header,.build-overview,.town-tabs,.panel-controls) {flex:none}
+#town-window .town-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:7px 10px 0;background:#0c1c26;border-bottom:1px solid var(--line)}
+#town-window .town-tabs button {display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 0;color:#b7cbd4;font:15px Georgia,serif;border:1px solid #ffffff12;border-bottom:0;border-radius:6px 6px 0 0;background:#142733}
+#town-window .town-tabs .ico {width:17px;height:17px}
+#town-window .town-tabs button:hover {background:#203945;color:var(--ivory)}
+#town-window .town-tabs button[aria-current] {opacity:1;cursor:default;color:var(--gold);background:#29404b;border-color:#aa915e99;box-shadow:inset 0 3px var(--gold)}
+#town-window .build-overview strong {display:block}
+@container (max-width:460px) {
+  #town-window .town-tabs .ico {display:none}
+  #town-window .town-tabs button {font-size:13px}
+}
+#panel[data-name=build] #town-window .panel-body {padding:0;display:flex;flex-direction:column;min-height:0;scrollbar-gutter:auto}
+.build-overview {display:grid;grid-template-columns:auto 1.15fr 1fr 1fr;align-items:center;padding:13px 16px;gap:12px;background:#172e3b}
+#panel .build-overview .crest {width:43px;height:50px;font-size:23px;margin:0}
+.build-overview>div+div {border-left:1px solid var(--line);padding-left:15px}
+#panel .build-overview small {color:#b2c6ce;font-size:13px}
+.build-overview strong {font:19px/1.4 Georgia,serif}
+.build-columns {display:grid;grid-template-columns:1fr 1fr;min-height:0;flex:1;border-top:1px solid var(--line)}
+.build-columns>section {min-width:0;min-height:0;display:flex;flex-direction:column}
+.new-column {border-left:1px solid var(--line)}
+#panel .build-columns h2 {margin:0;padding:12px 14px;font:19px Georgia;letter-spacing:0;text-transform:none;justify-content:center;border-bottom:1px solid var(--line);background:#0e202b}
+.build-categories {display:grid;grid-template-columns:1.1fr .85fr 1.15fr .95fr .8fr;border-bottom:1px solid var(--line)}
+#panel .build-categories button {font-size:13px;padding:10px 0;color:#bfd0d7;border:0;border-bottom:2px solid transparent;background:none}
+#panel .build-categories button:hover {background:#ffffff08}
+#panel .build-categories button[aria-pressed=true] {color:var(--gold);border-bottom-color:var(--gold);background:#d8ae6410}
+.build-list {overflow-y:auto;scrollbar-width:thin;scrollbar-color:#647173 transparent;padding:4px 10px 12px;overscroll-behavior:contain}
+#panel .build-list details.building>summary {padding:11px 0;gap:4px}
+#panel .build-list details.building>summary span {flex:1}
+#panel .build-list details.building>summary em {display:block;font:13px/1.4 "Segoe UI",sans-serif;margin-top:5px;color:#b6cbd3}
+#panel .build-list details.building>summary .work-state {color:var(--gold)}
+#panel .build-list details.building:hover {border-color:#938264}
+#panel .build-empty {text-align:center;padding:15px;color:var(--muted)}
+@container (max-width:560px) {
+  .build-overview {gap:5px;padding:9px}
+  .build-overview>div+div {padding-left:6px}
+  .build-overview strong {font-size:16px}
+  .build-categories {grid-template-columns:repeat(6,1fr)}
+  #panel .build-categories button {grid-column:span 2;padding:5px 0}
+  #panel .build-categories button:nth-child(n+4) {grid-column:span 3}
+  .build-list {padding-inline:5px}
+}
+@container (max-width:460px) {
+  .build-columns {display:block;flex:none}
+  .build-overview {grid-template-columns:1fr 1fr}
+  .new-column {border-left:none}
+}
+
+/* Shared command windows */
+#atlas #war-window {
+  position:fixed;inset:var(--window-top) auto var(--window-bottom) var(--window-left);
+  width:min(760px,var(--window-width));max-height:var(--window-height);margin:0;
+  display:flex;flex-direction:column;z-index:8;background:#11232f;color:var(--ivory);
+  border:1px solid #aa915e;border-radius:7px;box-shadow:0 10px 36px #0007;overflow:hidden;
+  font:15px/1.45 "Segoe UI",sans-serif;container-type:inline-size
+}
+#atlas:has(#war-window:not([hidden])) #town-window {visibility:hidden}
+#war-window header {display:flex;align-items:center;justify-content:space-between;padding:10px 18px;font:21px Georgia;color:var(--gold);background:#1c3341;border-bottom:1px solid var(--line)}
+#army-overview {container-type:inline-size}
+#army-overview .command-stats {padding:10px 0}
+#army-overview .command-stats span {padding-inline:10px}
+#army-overview .command-tabs button {padding:8px}
+#army-overview .field-cost {flex:0 1 34%;min-width:130px}
+#army-overview .field-cost>span {color:var(--muted);font-size:12px}
+.field-cost>div,.field-cost>div>span {display:flex;align-items:center;gap:5px}
+.field-cost>div {flex-wrap:wrap;gap:4px 12px;margin-top:3px;font-size:14px;font-variant-numeric:tabular-nums}
+.field-cost .ico {width:16px;height:16px;color:var(--gold)}
+@container (max-width:580px) {
+  #army-overview .command-row:has(.field-cost) .force-choice {flex-basis:100%}
+  #army-overview .field-cost {flex:1}
+}
+.command-tabs {display:flex;background:#0c1c26;border-bottom:1px solid var(--line)}
+#atlas .command-tabs button {flex:1;padding:11px;color:var(--muted);border-bottom:2px solid transparent}
+#atlas .command-tabs button:is(:hover,[aria-pressed=true]),
+#atlas [data-war-tab=reports] [data-war-nav=reports],#atlas [data-war-tab=overview] [data-war-nav=overview],#atlas [data-war-tab=peace] [data-war-nav=peace] {background:#203744;color:var(--gold);border-color:var(--gold)}
+.command-stats {display:flex;padding:16px 0;background:#142b39;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.command-stats span {flex:1;padding:0 16px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.command-stats span+span {border-left:1px solid var(--line)}
+.command-stats strong {display:block;font:19px/1.4 Georgia;color:var(--ivory)}
+#army-overview h2,#war-window .front-reports h2 {font:bold 12px "Segoe UI";color:var(--gold);letter-spacing:1.2px;text-transform:uppercase;margin:20px 0 5px}
+.command-row,.store-row,.command-actions,.force-choice {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.command-row,.store-row {padding:12px 0;border-bottom:1px solid var(--line)}
+.command-row>span,.force-choice,.command-actions button,.store-row span {flex:1;min-width:120px}
+.command-row>span,.force-choice,.command-card>strong {font:17px Georgia;color:var(--ivory);text-align:left}
+.command-row .crest {width:30px;height:35px;font-size:18px}
+.command-row form {margin:0}
+#army-overview small,.command-row small,.store-row small,.command-card small {display:block;font:13px/1.5 "Segoe UI",sans-serif;color:var(--muted);margin:3px 0 0}
+.command-row:has(.force-choice[aria-expanded=true]) {background:#ffffff07;box-shadow:-3px 0 var(--gold);padding-left:9px}
+.force-choice:hover span {color:var(--gold)}
+#atlas :is(.command-row,.command-actions) button:not(.force-choice) {padding:7px 12px;border:1px solid #9b855980;border-radius:4px;color:var(--gold);background:#20333d;font:14px "Segoe UI"}
+#atlas :is(.command-row,.command-actions) button:not(.force-choice):hover {background:#344956}
+.command-card {background:#0c1c26;border:1px solid #43545a;padding:16px;border-radius:6px;margin-top:16px}
+.command-card.danger {background:#382830;border-color:#985e57}
+.command-card.danger strong {color:#ffad99}
+.command-actions {margin-top:16px}
+.store-row b {min-width:78px;text-align:right;font-size:13px}
+.store-row meter,.command-row progress {width:38%;height:14px;accent-color:#8fd1af}
+.command-row progress {width:100%}
+.store-row meter::-webkit-meter-bar {background:#314653;border:0}
+.store-row meter::-webkit-meter-optimum-value {background:#8fd1af}
+.store-row meter.low::-webkit-meter-optimum-value {background:#ff9e88}
+#atlas #war-window .war-front {display:block}
+#war-window .conflict>summary {display:flex;align-items:center;padding:10px 0}
+#war-window .conflict>summary:after {content:"›"}
+#war-window .conflict[open]>summary:after {transform:rotate(90deg)}
+#war-window .conflict:not([data-war-tab=reports]) .front-reports,
+#war-window .conflict:not([data-war-tab=overview]) .war-overview,
+#war-window .conflict:not([data-war-tab=peace]) :is(.war-negotiations,.peace-actions) {display:none}
+@container (max-width:540px) {
+  .command-stats span {flex:1 1 42%;padding:5px 10px}
+  .command-stats strong {font-size:16px}
+  .command-row {gap:7px}
+  .command-row .force-choice {flex-basis:100%}
+  .store-row meter {width:25%}
+}
+
+#army-overview .force-choice {flex-wrap:nowrap;gap:8px}
+#army-overview .force-choice>span {min-width:0;overflow-wrap:anywhere}
+#army-overview .force-choice:before {content:"›";color:var(--gold);font:19px Georgia}
+#army-overview .force-choice[aria-expanded=true]:before {transform:rotate(90deg)}
+#army-overview [data-stores] {margin:0 0 5px;padding:7px 12px 9px;border-top:0;border-radius:0 0 5px 5px}
+#army-overview [data-stores] small {font-size:12px;margin:0}
+#army-overview .store-row {display:grid;grid-template-columns: minmax(180px,1fr) minmax(45px,1fr) auto;gap:12px;padding:5px 0;font-size:14px}
+#army-overview .store-row>span {display:flex;align-items:center;gap:6px;min-width:0}
+#army-overview .store-row small {margin-left:auto;text-align:right}
+#army-overview .store-row meter {width:100%;margin:0;height:13px}
+#army-overview .store-row b {min-width:60px}
+#army-overview .command-actions {margin-top:8px;gap:6px}
+#atlas #army-overview .command-actions button {min-width:0;font-size:13px;padding:5px}
+@container (max-width:400px) {
+  #army-overview .store-row {grid-template-columns:1fr auto;gap:2px 8px}
+  #army-overview .store-row>span {grid-column:1/-1}
+}

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="data:,">
+    <title>{% block title %}Lords of War{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <script>window.DEFAULT_MAP_BACKGROUND = {{ url_for('static', filename='images/' ~ background)|tojson }};</script>
+    <link rel="stylesheet" href="/static/game-bar.css">
+    <script defer src="/static/js/campaign.js"></script>
+    <script defer src="/static/js/clock.js"></script>
+    {% block head %}{% endblock %}
+</head>
+<body data-world="{{ campaign_id }}">
+    <aside id="gamebar">
+        <a href="/">♛ &nbsp; Main menu</a>
+        <span class="world-name" title="{{ campaign.name }}">{{ campaign.name }}</span>
+        {% include "clock.html" %}
+        <output role="status"></output>
+        <a href="/menu/save">Save</a><a href="/menu/load">Load</a>
+        <button id="quick" title="Quick save (F5)">Quick save <small>F5</small></button>
+        <a href="/menu/quickload" title="Quick load (F9)">Quick load <small>F9</small></a>
+    </aside>
+    <div id="clock-news" hidden role="status"><span></span><button aria-label="Dismiss message">×</button></div>
+	<header>
+		<nav class="navbar">
+			<div class="nav-left">
+				<ul class="nav-list">
+					<li class="nav-item"><a href="/admin/ticks/log">Log</a></li>
+					<li class="nav-item"><a href="/map">Map</a></li>
+					<li class="nav-item"><a href="/houses">Houses</a></li>
+					<li class="nav-item"><a href="/commands">Commands</a></li>
+					<li class="nav-item"><a href="/buildings">Buildings</a></li>
+					<li class="nav-item"><a href="/units">Units</a></li>
+				</ul>
+			</div>
+			<div class="nav-right">
+				<ul class="nav-list">
+							<li class="nav-item dropdown">
+								<a href="#" class="dropbtn">World Tools</a>
+								<ul class="dropdown-content">
+									<li><a href="/map/editor">Map Editor</a></li>
+									<li><a href="/admin/provinces/assign-temperature">Assign Province Temperatures</a></li>
+									<li><a href="/admin/provinces/assign-richness">Assign Province Richness</a></li>
+									<li><a href="/admin/ticks">Tick Manager</a></li>
+									<li><a href="/admin/season">Season Climate</a></li>
+									<li><a href="/admin/provinces/reset-population-prosperity">Reset Population, Prosperity & Stockpiles</a></li>
+									<li><a href="/admin/trade-routes">Trade Routes</a></li>
+									<li><a href="/admin/commands">Commands</a></li>
+								</ul>
+							</li>
+						<li class="nav-item dropdown">
+							<a href="#" class="dropbtn">My Realm</a>
+							<ul class="dropdown-content">
+								<li><a href="/commands">My Commands</a></li>
+								{% for house in owned_houses %}
+								<li><a href="{{ url_for('map_routes.house_detail', house_id=house.id) }}">House: {{ house.name }}</a></li>
+								{% endfor %}
+								{% for province in owned_provinces %}
+								<li><a href="{{ url_for('map_routes.province_detail', province_id=province.id) }}">Province: {{ province.name }}</a></li>
+								{% endfor %}
+							</ul>
+						</li>
+						<li class="nav-item"><a href="/houses/new">New House</a></li>
+				</ul>
+			</div>
+		</nav>
+	</header>
+    <main>
+		{% with messages = get_flashed_messages() %}
+		  {% if messages %}
+			<ul class=flashes>
+			{% for message in messages %}
+			  <li>{{ message }}</li>
+			{% endfor %}
+			</ul>
+		  {% endif %}
+		{% endwith %}
+        {% block content %}There should be something here...{% endblock %}
+    </main>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lords of War{% if config.WINDOW_MARKER %} · {{ config.WINDOW_MARKER }}{% endif %}</title>
+{% if config.WINDOW_MARKER %}<script>setTimeout(() => { document.title = "Lords of War" }, 3000)</script>{% endif %}
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/menu.css">
+<script>sessionStorage.removeItem("low.running")</script>
+<script defer src="/static/js/campaign.js"></script>
+</head>
+<body data-world="{{ campaign_id|default('') }}">
+<main class="{{ page }}">
+{% if page == 'main' %}
+<section class="title">
+<svg class="crown" viewBox="0 0 120 58" fill="none" stroke="currentColor" stroke-width="3">
+<path d="M25 43 14 14 42 30 60 5 78 30 106 14 95 43Q60 36 25 43ZM26 51Q60 44 94 51"/>
+<path d="m60 18 6 10-6 7-6-7z" fill="currentColor"/>
+</svg>
+<h1>Lords <i>of</i> War</h1>
+<div class="ornament">◆</div>
+{% if config.IMPORT_FAILED %}<p role="alert">Original world could not be imported. Its file is unchanged.</p>{% endif %}
+{% for message in get_flashed_messages() %}<p role="alert">{{ message }}</p>{% endfor %}
+<nav>
+{% if campaign %}
+<a class="gold" href="{{ resume }}">Continue <small>{{ campaign.name }}{% if controlled %} · {{ controlled.name }}{% endif %} · {{ campaign.turn|game_date }}</small></a>
+{% endif %}
+<a class="{{ 'gold' if not campaign }}" href="/menu/new">New Game</a>
+<a href="/menu/load">Load Game</a>
+{% if campaign %}<a href="/menu/save">Save Game</a>{% endif %}
+
+<a href="/menu/settings">Settings</a>
+<form method="post" action="/campaign/exit"><button>Exit to Desktop</button></form>
+</nav>
+</section>
+{% else %}
+<section class="panel">
+<div class="top"><a href="/">‹ &nbsp; Main menu</a><span>Lords of War</span></div>
+<h1>{{ {'new':'New Game','load':'Load Game','save':'Save Game','settings':'Settings','quickload':'Quick Load'}[page] }}</h1>
+{% for message in get_flashed_messages() %}<p role="alert">{{ message }}</p>{% endfor %}
+{% if page == 'new' %}
+<form method="post" action="/campaign/new" class="setup">
+<label>Campaign name<input name="name" maxlength="48" required placeholder="Name your campaign" autocomplete="off" autofocus></label>
+<label>Scenario<select name="scenario" id="scenario">
+<option value="two_mass">Two Mass</option>
+<option value="sound">The Shattered Sound</option>
+<option value="marches">The Three Marches</option>
+</select></label>
+<div id="marches">
+{% for scenario,roster in [('two_mass',mass_houses),('sound',sound_houses),('marches',houses)] %}
+<fieldset data-scenario="{{ scenario }}" {% if not loop.first %}hidden disabled{% endif %}>
+{% if scenario=='two_mass' %}
+<p>385 settlements · 1 king · 10 wardens · 100 minor lords</p>
+<p>Two continents flank the Crownlands. Hold the strait, cross the mountain passes or rule an island house. The king and wardens start with a port, a trade ship and two years of upkeep reserves.</p>
+{% elif scenario=='sound' %}
+<p>385 settlements · 1 king · 10 wardens · 100 minor lords</p>
+<p>Control the passes through Copper Narrows or trade by ship with the Outer Keys and Stormhaven. Only the King and the ten Wardens start with a port, a trade ship and two years of upkeep supplies.</p>
+{% else %}
+<p>109 settlements · 1 king · 6 wardens · 28 minor lords. Select a house to lead.</p>
+{% endif %}
+<label>Starting region<select data-region>
+<option value="">All regions</option>
+{% for region in roster.values()|map(attribute='region')|unique %}<option>{{ region }}</option>{% endfor %}
+</select></label>
+<div class="choices">
+{% for key,h in roster.items() %}
+<label class="house" data-home="{{ h.region }}" style="--color:{{ h.color }}"><input type="radio" name="house" value="{{ key }}" {% if loop.first and scenario=="two_mass" %}checked{% endif %}>
+<span class="shield">{{ h.name[0] }}</span><strong>{{ h.name }}</strong><small>{{ h.rank }} · {{ h.places|length }} lands</small><small>{{ h.seat }}</small><small>{{ h.region }}</small></label>
+{% endfor %}
+</div>
+</fieldset>
+{% endfor %}
+<label>Starting reserves per province<select name="supplies">
+{% for key,value in supplies.items() %}<option value="{{ key }}" {% if key=='standard' %}selected{% endif %}>{{ key|title }} · {{ value }} each of food, wood, stone and mounts</option>{% endfor %}
+</select></label>
+<p>Each house starts with 500 gold. Minor lords pay 20% of tax receipts to their warden. Wardens pay 20% to the Crown.</p>
+</div>
+
+<button class="gold">Begin Campaign</button>
+</form>
+{% elif page in ['load','save'] %}
+{% if page=='save' %}
+<p>{{ campaign.name }} · {{ campaign.turn|game_date }} · Changes are stored as you play. Make a named copy to return to this point.</p>
+<form class="inline" method="post" action="/campaign/manual">
+<input type="hidden" name="id" value="{{ campaign_id }}">
+<input name="name" placeholder="Save name" required maxlength="48" aria-label="Save name" autofocus>
+<button class="gold">Save Game</button>
+</form>
+<form method="post" action="/campaign/quick"><input type="hidden" name="id" value="{{ campaign_id }}"><button>Quick save · F5</button></form>
+{% else %}
+<div class="worlds">
+{% for w in worlds %}
+<a class="{{ 'chosen' if selected.id==w.id }}" href="/menu/load?id={{ w.id }}">{{ w.name }}<small>{{ 'Active' if w.id==campaign_id else (w.date or 'Recovery') }}</small></a>
+{% else %}<p>No campaigns yet.</p><a href="/menu/new">Start a new game</a>{% endfor %}
+</div>
+{% if selected %}
+{% if selected.error %}<p role="alert">{{ selected.error }}</p>
+{% else %}
+<div class="row current">
+<div><strong>{{ selected.name }}</strong><small>{{ scenarios[selected.scenario] }} · {{ selected.house or 'No house' }} · {{ selected.turn|game_date(selected.get('weather_seed',0)) }}</small><small>{{ selected.date }} · Created {{ selected.created[:10] }} · v{{ selected.format }}</small></div>
+<form method="post" action="/campaign/load"><input type="hidden" name="id" value="{{ selected.id }}"><button class="gold">Play</button></form>
+</div>
+{% endif %}
+{% endif %}
+{% endif %}
+{% if selected %}
+<h2>Saved games</h2>
+{% if page=='load' and saves %}<p>Restoring a save replaces this campaign’s progress and keeps one undo copy.</p>{% endif %}
+{% for s in saves %}
+<div class="row"><div><strong>{{ s.title }}</strong>
+{% if not s.error %}<small>{{ s.turn|game_date(s.get('weather_seed',0)) }} · {{ s.house or 'No house' }} · {{ s.date }}</small>{% endif %}</div>
+{% if not s.error and page=='load' %}
+<form method="post" action="/campaign/load" data-restore>
+<input type="hidden" name="id" value="{{ selected.id }}"><input type="hidden" name="slot" value="{{ s.slot }}">
+<button>Restore</button></form>
+{% endif %}</div>
+{% else %}<p>No checkpoints yet.</p>{% endfor %}
+{% if page=='save' %}<a href="/menu/load">Open saved games →</a>{% endif %}
+{% endif %}
+{% elif page=='settings' %}
+<form method="post" action="/campaign/settings">
+<label><input type="checkbox" name="autosave" {% if options.autosave %}checked{% endif %}> Autosave weekly, on event pauses and after manual ticks</label>
+<label><input type="checkbox" name="auto_pause" {% if options.auto_pause %}checked{% endif %}> Pause for family events, diplomacy, invasions, battles, completed projects, recruitment, arrivals, shortages, failed orders and year-end reports</label>
+<label><input type="checkbox" name="on_exit" {% if options.on_exit %}checked{% endif %}> Create a checkpoint on exit if the world changed</label>
+<p>Each campaign keeps the last three automatic checkpoints. Live changes always persist. Speed 1 takes four seconds per week, speed 3 takes one second and speed 5 runs up to four weeks per second.</p>
+<p>Space &nbsp; Pause or play &nbsp; · &nbsp; 1–5 &nbsp; Speed &nbsp; · &nbsp; Period &nbsp; Advance one week</p>
+<p>F5 &nbsp; Quick save &nbsp; · &nbsp; F9 &nbsp; Quick load &nbsp; · &nbsp; Esc &nbsp; Main menu</p>
+<button class="gold">Save settings</button>
+</form>
+{% elif page=='quickload' %}
+{% if quick %}
+<p>Restore {{ campaign.name }} to {{ quick.turn|game_date }} from {{ quick.date }}? Current progress will be kept as “Before last load”.</p>
+<form method="post" action="/campaign/load"><input type="hidden" name="id" value="{{ campaign_id }}"><input type="hidden" name="slot" value="quick"><button class="gold">Restore quick save</button></form>
+{% else %}<p>This campaign has no readable quick save. Press F5 to make one.</p>{% endif %}
+{% endif %}
+{% if campaign %}<a class="back" href="{{ resume }}">Return to {{ campaign.name }} →</a>{% endif %}
+</section>
+{% endif %}
+<output role="status"></output>
+</main>
+</body>
+</html>

@@ -1,0 +1,287 @@
+{% from 'atlas_icons.html' import icon %}
+{% macro number(n) %}{{ "{:,.0f}".format(n or 0) }}{% endmacro %}
+{% macro delta(n) %}<small class="{{ 'loss' if n < 0 else 'gain' if n > 0 else '' }}">{{ "{:+,.0f}".format(n) if n else '—' }}</small>{% endmacro %}
+{% macro forecast(key) %}
+{% set stock=(focus.stockpiles or {}).get(key,0) %}{% set net=focus.net.get(key,0) %}
+{% set weeks=focus.remaining.get(key) if focus.remaining else none %}
+{% if weeks!=none %}<small class="{{ 'loss' if weeks<=4 }}">{{ 'Depleted' if not weeks else 'Estimated depletion in '~weeks~' week'~('s' if weeks!=1 else '') }}</small>{% endif %}
+{% endmacro %}
+{% macro breakdown(key) %}
+{% set entries=ledger.rows.get(key,{}) %}{% set net=focus.net.get(key,0) %}
+{% set stock=(focus.stockpiles or {}).get(key,0) %}
+<div class="flow-sheet">
+<div class="flow-title">{{ icon(key) }}<strong>{{ key }}</strong><span>{{ focus.name }}</span></div>
+<div class="flow-total">Next week {% if net %}{{ delta(net) }}{% else %}<b>0</b>{% endif %}</div>
+{% for label,amount in entries.items()|sort(attribute=1,reverse=true) if amount or label in ledger.districts.get(key,{}) %}
+{% set district=ledger.districts.get(key,{}).get(label) %}
+{% if district %}
+<div class="flow-entry"><strong>{{ label }} · Base output</strong><b>+{{ number(district.base) }}</b></div>
+<div class="district-effects">
+{% for effect,change in district.changes %}<div><span>{{ effect }}</span><b class="{{ 'gain' if change>0 else 'loss' if change<0 }}">{{ "{:+,}".format(change) if change else 0 }}</b></div>{% endfor %}
+<div class="district-total"><span>Actual output</span><b class="gain">+{{ number(amount) }}</b></div>
+</div>
+{% else %}
+<div class="flow-entry"><span>{{ label }}</span><b class="{{ 'gain' if amount>0 else 'loss' }}">{{ "{:+,.2f}".format(amount).rstrip('0').rstrip('.') }}</b></div>
+{% endif %}
+{% else %}<small>No weekly production, use or trade here.</small>{% endfor %}
+{% if ledger.notes.get(key) %}<small class="flow-note">{{ ledger.notes[key] }}</small>{% endif %}
+<div class="flow-total">Projected reserves <b>{{ number(stock) }} → {{ number(stock+net) }}</b></div>
+{% if key=='Food' and focus.unfilled %}<small class="loss">{{ number(focus.unfilled) }} unfilled rations at this rate. Deaths begin with the third consecutive shortage.</small>{% endif %}
+{{ forecast(key) }}
+</div>
+{% endmacro %}
+{% macro tooltip(key,idx) %}
+<div class="flow-tip" id="flow-{{ idx }}" role="tooltip" hidden>{{ breakdown(key) }}{% if panel=='trade' %}<small>Select this good to ship it.</small>{% endif %}</div>
+{% endmacro %}
+{% macro storage_bar(p) %}
+<div class="storage-bar" tabindex="0" aria-describedby="flow-storage">
+<div class="pair"><strong>Shared storage</strong><b class="{{ 'loss' if p.overflow or p.stored>p.storage_capacity }}">{{ number(p.stored) }} / {{ number(p.storage_capacity) }}</b></div>
+<progress max="{{ [1,p.storage_capacity]|max }}" value="{{ p.stored }}" aria-label="Storage used"></progress>
+</div>
+<div class="flow-tip" id="flow-storage" role="tooltip" hidden>
+<strong>{{ number([0,p.storage_capacity-p.stored]|max) }} free spaces</strong>
+<small>Housing tier {{ storehouse.town_tier(p) }}{% if p.port %} · Port +10,000{% endif %}</small>
+{% if p.stored>p.storage_capacity %}<small class="loss">Over capacity. New goods need free space. Use, trade or lower limits to reduce stock.</small>{% endif %}
+{% if p.overflow %}<small class="loss">{{ number(p.overflow) }} goods won’t fit this week.</small>{% endif %}
+<small>After exports, the town discards up to {{ storehouse.DISPOSAL }} goods above your limits each week, starting with the largest excess.</small>
+</div>
+{% endmacro %}
+{% macro reserves(p) %}
+{% set origin=url_for('map_routes.province_queue_command',province_id=p.id) %}
+<h2 class="reserve-heading">Local reserves</h2>
+{{ storage_bar(p) }}
+<div class="reserve-head"><span>Resource</span><span>Stored</span><span>Max</span><span>/ week</span></div>
+{% for key in resources %}
+{% set stock=(p.stockpiles or {}).get(key,0) %}{% set net=p.net.get(key,0) %}
+<div class="reserve-row{{ ' exporting' if key in p.exports }}">
+<details data-account="{{ key }}">
+<summary class="reserve" data-resource="{{ key }}" aria-describedby="flow-{{ loop.index }}">
+{% set w=p.remaining.get(key) if p.remaining else none %}
+{{ icon(key) }}<span>{{ key }}<em class="forecast {{ 'critical' if w!=none and w<=1 else 'warning' if w!=none and w<=4 else '' }}">{{ 'Stable' if w==none else 'Depleted' if not w else w|string~'w left' }}</em></span><b>{{ number(stock) }}</b>{{ delta(net) }}
+</summary>
+{% set rule=p.exports.get(key,{}) %}
+<form class="excess-order" method="post" action="{{ origin }}">
+{{ order('storage') }}<input type="hidden" name="resource" value="{{ key }}">
+<strong>Auto-send excess {{ key }}</strong>
+<div class="excess-fields">
+<label>Keep up to<input type="number" name="limit" min="0" max="{{ p.storage_capacity }}" value="{{ p.limits.get(key,'') }}" required></label>
+<label>Destination<select name="destination" required>
+<option value="">Choose a town</option>
+{% for dest in owned if dest.house==p.house and dest.id!=p.id and not dest.is_sea %}
+<option value="{{ dest.id }}" {{ 'selected' if rule.destination==dest.id }}>{{ dest.name }}</option>
+{% endfor %}</select></label>
+<label>Max / week<input type="number" min="1" max="999999999" name="amount" value="{{ rule.amount|default('') }}" required></label>
+</div>
+<div class="excess-actions">
+<small>{{ p.export_status.get(key,'Waiting for excess.') if rule else 'Off' }}</small>
+{% if rule %}<button name="operation" value="stop_export" formnovalidate>Stop</button>{% endif %}
+<button name="operation" value="export">{{ 'Update' if rule else 'Start' }}</button>
+</div>
+</form>
+</details>
+<form class="stock-limit" method="post" action="{{ origin }}">{{ order('storage') }}
+<input type="hidden" name="operation" value="limit"><input type="hidden" name="resource" value="{{ key }}">
+<input type="number" name="limit" min="0" max="{{ p.storage_capacity }}" value="{{ p.limits.get(key,'') }}" placeholder="—" aria-label="{{ key }} storage limit" title="Leave blank for shared capacity. Excess is automatically discarded after exports, up to 500 per week across all goods.">
+<button aria-label="Save {{ key }} limit" title="Save limit">✓</button>
+</form>
+{{ tooltip(key,loop.index) }}
+ 
+</div>
+{% endfor %}
+{% endmacro %}
+{% macro crest(h) %}{% if h and h.crest_url and h.crest_url.startswith('/desktop/crests/') %}<img class="crest" src="{{ h.crest_url }}" alt="">{% else %}<i class="crest" style="--tint:{{ h.color if h else '#586772' }}">{{ h.name[:1] if h else '♛' }}</i>{% endif %}{% endmacro %}
+{% macro pick(p) %}<button class="holding" data-province="{{ p.id }}" data-panel="province">{{ icon('realm' if p.capital else 'tools') }}<span>{{ p.name }}<small>{{ 'Royal seat' if p.royal_seat else 'Warden seat' if p.warden_seat else 'House seat' if p.capital else p.terrain }}{% if p.capital %} · {{ p.terrain }}{% endif %}</small></span><span>{{ number(p.population) }}<small>residents</small></span>›</button>{% endmacro %}
+{% macro order(kind) %}<input type="hidden" name="command_type" value="{{ kind }}">{% endmacro %}
+{% macro costs(items) %}{% for k,v in (items or {}).items() %}{{ v }} {{ k|replace('_',' ') }}{{ ' · ' if not loop.last }}{% endfor %}{% endmacro %}
+{% macro building_info(building) %}
+{% if building %}<small>{{ building_yield(building) }}</small>
+{% if building.upkeep %}<small>Weekly upkeep · {{ costs(building.upkeep) }}</small>{% endif %}{% endif %}
+{% endmacro %}
+{% macro events(read) %}
+{% for entry in feed.events if entry.read == read %}
+{% set topic=entry.category|default('orders' if entry.kind=='order' else 'realm') %}
+<button data-topic="{{ topic }}" data-notice="{{ entry.id }}" data-partner-town="{{ entry.partner_town }}" class="event {{ entry.kind }} {{ 'fresh' if not entry.read }}">
+{{ icon({'construction':'build','crown':'realm','fealty':'realm'}.get(topic,topic)) }}<span><strong class="notice-topic">{{ topic|title }}{{ ' · Alert' if entry.kind=='alert' else ' · Order' if entry.kind=='order' }}</strong>{{ entry.message }}<small>{{ entry.date }}{% if entry.province in index %} · {{ index[entry.province].name }}{% endif %}</small></span></button>
+{% else %}
+<div class="quiet">{{ icon('events') }}<span>{{ "No earlier reports" if read else "No unread notifications" }}</span></div>
+{% endfor %}
+{% endmacro %}
+{% if not panel_only %}
+<button class="identity" data-panel="dynasty" title="House court">{{ crest(player) }}<span>{{ 'House ' ~ player.name if player else 'World map' }}<small>{{ owned|length }} provinces</small></span></button>
+{% macro stock(key,title,value,change,tab,idx=none) %}
+<button class="stock {{ key|replace(' ','-') }}" data-panel="{{ tab }}" {% if tab=='province' and focus %}data-province="{{ focus.id }}"{% endif %} {% if idx and idx not in ('gold','units') %}data-resource="{{ key }}"{% endif %}
+ {% if idx %}aria-describedby="flow-house-{{ idx }}" aria-label{% else %}title{% endif %}="{{ title }} · {{ number(value) }}{% if key=="gold" and gold.warnings %} · Payroll at risk{% endif %}{% if key in critical_goods %} · Critical settlement supply{% endif %}{% if change is not none %} · {{ number(change) }} {{ 'recorded this year' if key=='gold' else 'net per week' }}{% endif %}">
+{{ icon(key) }}<span><small>{{ title }}{% if key in critical_goods or (key=="gold" and gold.warnings) %} <b class="supply-alert" aria-hidden="true">!</b>{% endif %}</small><strong>{{ number(value) }}</strong>{% if change is not none %}{{ delta(change) }}{% endif %}</span></button>
+{% endmacro %}
+<section id="stocks" aria-label="House reserves">
+{{ stock('gold','Treasury',treasury,gold.net,'economy','gold') }}
+{% for key in resources %}{{ stock(key,key,totals[key],balance[key],'province',loop.index) }}{% endfor %}
+{{ stock('people','Population',population,none,'economy') }}
+{{ stock('military','Units',army,none,'military','units') }}
+</section>
+{% include "house_reserves.html" %}
+<template id="banner-template">
+{% for a in banners.values() %}
+<button class="army-flag" data-army="{{ a.id }}" {% if a.raid_target %}data-raid="{{ a.raid_target }}"{% endif %} {% if a.own %}data-line='{{ a.supply.path|tojson }}' data-status="{{ 'hungry' if not a.supply.supplied else 'isolated' if not a.supply.path else 'ready' }}"{% endif %} data-path='{{ a.path|tojson }}' data-progress="{{ a.progress }}"
+ aria-pressed="{{ 'true' if a == active_army else 'false' }}" title="{% if a.besieging %}Besieging {{ index[a.pid].name }} · {% elif a.raid_target %}Raiding {{ index[a.raid_target].name }} · {% endif %}{{ a.name }} · House {{ a.owner_house }} · {{ a.force.values()|sum }} soldiers{% for uid,n in a.force.items() %}&#10;{{ units[uid].symbol }} {{ n }} {{ units[uid].name }} · {{ a.supply.last_short.get(uid,0) }} undersupplied{% endfor %}{{ a.raid_tip }}">
+{{ crest(a.house) }}<b>{{ number(a.force.values()|sum) }}{% if a.raid_target %}<br>Raiding{% elif a.besieging %}<br>Siege{% endif %}</b></button>
+{% endfor %}
+{% for patrol in patrols %}
+<span class="army-flag patrol" data-raid="{{ patrol.target }}" data-path='{{ [patrol.origin]|tojson }}' data-progress="0"
+ title="{{ patrol.name }} · Raiding {{ index[patrol.target].name }}">{{ crest(patrol.house) }}</span>
+{% endfor %}
+</template>
+<template id="notice-template">
+{% for entry in feed.events if not entry.read %}
+<button data-notice="{{ entry.id }}" data-partner-town="{{ entry.partner_town }}" data-topic="{{ entry.category|default('realm') }}" data-heading="{{ entry.category|default('realm')|title }} · {{ entry.date }}" data-message="{{ entry.message }}" aria-label="{{ entry.category|default('realm')|title }} · {{ entry.date }} · {{ entry.message }}" class="orb {{ entry.severity|default('warning' if entry.kind=='alert' else 'info') }}">{{ icon({'construction':'build','crown':'realm','fealty':'realm'}.get(entry.category,entry.category|default('events'))) }}</button>
+{% endfor %}</template>
+{% endif %}
+{% set town_tabs=[('economy','Estate'),('build','Build'),('military','Military'),('trade','Trade')] %}
+{% set inline_town=panel in ('economy','build','military','trade') and focus and focus.owned %}
+<aside id="panel" data-home="{{ focus.id if focus else '' }}" {% if panel=="map" %}inert hidden{% endif %} {% if inline_town %}data-inline-town{% endif %} data-decree='{{ decree|tojson }}' data-wars="{{ active_wars|length }}" data-peace="{{ peace_waiting }}" data-army="{{ active_army.id if active_army else '' }}" data-offers="{{ offers|length }}" data-plots="{{ conspiracies|length }}" data-court="{{ court.id if court else '' }}" data-name="{{ panel }}" data-pid="{{ focus.id if focus and panel in ('economy','build','trade','military') else selected.id if selected else '' }}" data-unread="{{ feed.unread }}" data-queued="{{ queue|length }}">
+<div class="panel-head">
+{% set managing=panel in ('economy','build','military','trade') and focus %}
+{% if managing and focus.owned and not inline_town %}<button data-panel="province" data-province="{{ focus.id }}" title="Back to {{ focus.name }}">‹</button>
+{% endif %}
+<h1>{{ titles['province'] if panel=='trade' and inline_town else titles[panel] }}</h1>
+<button data-close title="Hide panel">×</button>
+</div>
+{% if inline_town %}
+<section id="town-window" aria-labelledby="town-title">
+<header><strong id="town-title">{{ focus.name }}</strong>
+<button data-panel="province" data-province="{{ focus.id }}" aria-label="Close settlement window">×</button></header>
+<nav class="town-tabs" aria-label="Settlement management">
+{% for key,label in town_tabs %}
+<button type="button" data-panel="{{ key }}" data-province="{{ focus.id }}" {% if panel==key %}aria-current="page" disabled{% endif %}>{{ icon(key) }}{{ label }}</button>
+{% endfor %}
+</nav>
+{% if panel in ('economy','build') %}
+{% set spare=labor.available-labor.jobs %}
+<div class="build-overview">
+{{ crest(builder_house) }}
+<div><small>Specialization</small><strong>{{ focus.specialization or 'None' }}</strong>{% if focus.transition %}<small>→ {{ focus.transition.target }} · {{ focus.transition.left }}w</small>{% endif %}</div>
+<div><small>Workers available</small><strong class="{{ 'loss' if spare<0 else 'gain' }}">{{ number(spare) }}</strong>{% if spare<0 %}<small class="loss">{{ number(labor.ratio*100) }}% staffed</small>{% endif %}</div>
+<div title="Estimated change in workers from natural population growth before migration, recruitment and new jobs."><small>Workers / month</small><strong class="{{ 'loss' if worker_growth<0 else 'gain' if worker_growth>0 }}">{{ '{:+,.1f}'.format(worker_growth) }}</strong></div>
+</div>
+{% endif %}
+{% endif %}
+<div class="panel-body">
+{% if managing or (panel=='province' and selected.owned) %}
+{% set settlements=bases if panel=='military' else owned %}
+<div class="picker settlement-picker">
+<button data-cycle="-1" aria-label="Previous settlement" {% if settlements|length<2 %}disabled{% endif %}>‹</button>
+<select id="choose" aria-label="Manage settlement">{% for p in settlements %}<option value="{{ p.id }}" {% if p.owned %}data-owned {% endif %}{% if p.id==focus.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select>
+<button data-cycle="1" aria-label="Next settlement" {% if settlements|length<2 %}disabled{% endif %}>›</button>
+</div>
+{% endif %}
+{% if incoming and panel=='military' %}
+<h2>Incoming attacks</h2>
+{% for m in incoming %}<button class="holding" data-panel="province" data-province="{{ m.destination_province_id }}"><span>{{ index[m.destination_province_id].name }}<small class="loss">{{ m.owner_house }} · {{ m.force.values()|sum }} attacking</small></span><span>{{ 'Siege' if m.besieging else m.weeks ~ 'w' }}</span>›</button>{% endfor %}
+{% endif %}
+{% if panel=='army' %}
+{% set a=active_army %}
+{% if a %}
+<div class="banner">{{ crest(a.house) }}<span><small>House {{ a.owner_house }} · {{ selected.name }}</small>{{ a.name }}</span></div>
+<h2>Troops <em>{{ a.force.values()|sum }} soldier{{ "s" if a.force.values()|sum != 1 }}</em></h2>
+{% for uid,count in a.force.items() %}<div class="line">{{ units.get(uid,{}).get('name',uid) }}<b>× {{ count }}{% if a.supply.last_short.get(uid) %} · {{ a.supply.last_short[uid] }} undersupplied{% endif %}</b></div>{% endfor %}
+<h2>Total weekly upkeep</h2>
+<div class="army-bill"><span>{{ icon("gold") }} Wage share <b>{{ a.wage_share }}</b></span>{% for good,n in a.supply.upkeep.items() if n %}<span>{{ icon(good) }} {{ good }} <b>{{ n|round(2) }}</b></span>{% endfor %}</div>
+{% if a.own and not a.moving and not pending_march %}
+<div class="inline muster-actions"><button type="button" class="primary" data-muster>Manage</button>
+<form method="post" action="{{ url_for('map_routes.province_queue_command',province_id=a.pid) }}" title="Return all these troops to the local garrison?">{{ order('organize') }}
+<input type="hidden" name="army_id" value="{{ a.id }}"><button name="release" value="1">Disband army</button></form></div>
+{% with group=a,town=selected %}{% include 'roster_dialog.html' %}{% endwith %}
+{% endif %}
+{% if not a.moving and not a.own and a.house %}{% with h=a.house %}{% include 'withdraw.html' %}{% endwith %}{% endif %}
+{% if a.besieging %}
+<h2>Besieging {{ index[a.path[-1]].name }}</h2>
+{% with p=index[a.path[-1]] %}{% include 'fortress.html' %}{% endwith %}
+{% elif a.moving and a.screened %}
+<h2>On the march</h2><small>Destination unknown</small>
+{% elif a.moving %}
+<h2>{{ 'Attacking' if a.attack else 'Marching to' }} {{ index[a.path[-1]].name }}</h2>
+<small>{% for pid in a.path %}{{ index[pid].name }}{{ " → " if not loop.last }}{% endfor %}</small>
+<p>{{ a.weeks }} week{{ "s" if a.weeks != 1 }} remaining</p>
+{% if a.own %}<form method="post" action="/api/armies/{{ a.id }}/halt"><button>Halt here</button></form>{% endif %}
+{% elif pending_march %}
+<p class="gain">Departing next week · {{ index[pending_march.payload.to_province_id].name }}</p>
+{% if queued_route %}<strong>{{ queued_route.weeks }} weeks of travel</strong>
+<small>{% for pid in queued_route.path %}{{ index[pid].name }}{{ " → " if not loop.last }}{% endfor %}</small>
+{% else %}<small class="loss">Route no longer available</small>{% endif %}
+<form method="post" action="{{ url_for('map_routes.cancel_command',command_id=pending_march._id) }}"><button>Cancel order</button></form>
+{% elif a.own and selected.siege %}
+<button class="holding" data-panel="province" data-province="{{ selected.id }}">Under siege · Review defense ›</button>
+{% elif a.own %}
+<p>Right-click a territory to preview a march.</p>
+<script id="march-options" type="application/json">{{ march_options|tojson }}</script>
+
+<form id="map-march" method="post" action="{{ url_for('map_routes.province_queue_command',province_id=a.pid) }}">
+<label>On reaching enemy land<select name="tactic"><option value="siege">Siege · blockade and bombard</option><option value="assault">Assault · attack immediately</option></select></label>
+{{ order('march') }}<input type="hidden" name="army_id" value="{{ a.id }}"><input type="hidden" name="to_province_id">
+<div id="march-preview" hidden aria-live="polite">
+<h2><span id="march-target"></span> <em id="march-time"></em></h2>
+<div class="item"><strong id="march-stops"></strong><small id="march-arrival"></small></div>
+<div class="inline"><button type="submit" class="primary" disabled>Confirm march</button>
+<button type="button" id="clear-march">Cancel</button></div>
+</div></form>
+
+{% else %}<p>Only House {{ a.owner_house }} can give this army orders.</p>{% endif %}
+{% if a.own %}{% include 'army_supply.html' %}{% endif %}
+
+{% for other in banners.values() if other.pid == a.pid and other.id != a.id %}
+{% if loop.first %}<h2>Other armies here</h2>{% endif %}
+<button class="holding" data-army="{{ other.id }}">{{ crest(other.house) }} {{ other.name }} · {{ other.force.values()|sum }} ›</button>
+{% endfor %}
+{% else %}<p>This army is no longer deployed.</p><button class="link" data-panel="military">Manage troops →</button>{% endif %}
+{% elif panel=='province' %}
+{% set p=selected %}
+{% if p.owned %}
+{% include 'province_header.html' %}
+{{ reserves(p) }}
+{% else %}{% include 'foreign_province.html' %}{% endif %}
+{% if not p.owned and (p.siege or p.occupation) %}{% include 'fortress.html' %}{% endif %}
+{% elif panel in ('economy','build','military','trade') %}
+{% if not focus %}<p>No province under local control. Choose a campaign with a ruling house.</p>
+{% else %}
+{% set origin=url_for('map_routes.province_queue_command',province_id=focus.id) %}
+{% if panel=='economy' %}
+{% include 'estate.html' %}
+{% elif panel=='build' and focus.occupation %}
+{% if not inline_town or not (focus.siege or focus.occupation) %}{% with p=focus %}{% include 'fortress.html' %}{% endwith %}{% endif %}
+{% elif panel=='build' %}
+{% include 'construction.html' %}
+{% elif panel=='military' %}
+{% include 'military.html' %}
+{% else %}
+{% include 'trade.html' %}
+{% endif %}
+{% endif %}
+{% elif panel in ('dynasty','family','succession','intrigue') %}
+{% include 'dynasty.html' %}
+{% elif panel=='diplomacy' %}
+{% include "diplomacy.html" %}
+{% elif panel=='orders' %}
+<section data-section="Pending"><h2>Pending <em>{{ queue|length }}</em></h2>
+{% for o in queue %}<div class="item"><strong>{{ o.command_type|replace('_',' ')|title }}</strong><small>{{ index.get(o.province_id,{}).get('name',o.province_id) }} · {% if o.command_type=='march' %}{{ o.payload.force.values()|sum }} units → {{ index.get(o.payload.to_province_id,{}).get('name',o.payload.to_province_id) }}{% else %}{{ o.payload.values()|join(' · ') }}{% endif %}</small>
+<form method="post" action="{{ url_for('map_routes.cancel_command',command_id=o._id) }}"><button>Cancel order</button></form></div>{% else %}<p>No orders pending.</p>{% endfor %}
+</section><section data-section="History"><h2>Recent orders</h2>{% for o in recent %}<div class="item">{{ o.result_message }}<small>{{ index.get(o.province_id,{}).get('name',o.province_id) }} · {{ o.status }}</small></div>{% else %}<p>Orders resolve when the week advances.</p>{% endfor %}
+</section>
+{% elif panel=='events' %}
+<section data-section="Unread" data-count="{{ feed.unread }}">
+{% if feed.unread %}<form action="/api/notifications/read" method="post"><button>Mark all read</button></form>{% endif %}
+<div data-paginate="6">{{ events(false) }}</div>
+</section>
+<section data-section="History"><div data-paginate="6">{{ events(true) }}</div></section>
+{% endif %}
+</div>
+{% if inline_town %}
+</section>
+<div class="panel-body province-fixed">{% with p=focus %}{% include 'province_header.html' %}{{ reserves(p) }}{% endwith %}</div>
+{% endif %}
+</aside>
+{% if not panel_only %}
+<script id="wagon-data" type="application/json">{{ wagons|tojson }}</script>
+<script id="vessel-data" type="application/json">{{ vessels|tojson }}</script>
+<script id="ocean-data" type="application/json">{{ ocean|tojson }}</script>
+<script id="chart-data" type="application/json">{{ chart|tojson }}</script>
+{% endif %}

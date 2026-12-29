@@ -1,0 +1,5 @@
+<small>{% if s.providers %}Dispatch from {% for pid in s.providers %}{{ index[pid].name }}{{ ', ' if not loop.last }}{% endfor %}{% elif not s.path %}Supply line cut{% else %}No dispatch scheduled{% endif %}{% if s.need %} · {{ (s.food // s.need)|int }} full weeks of food carried{% endif %}</small>
+{% for good,n in s.upkeep.items() if n>0 %}{% set stock=s.carried.get(good,0) %}
+<div class="store-row"><span>{{ icon(good) }} {{ good }}<small>{{ '<1' if n<1 else number(n) }} / week{% if s.underway.get(good) %} · {{ number(s.underway[good]) }} inbound{% endif %}</small></span>
+<meter aria-label="{{ good }} carried" class="{{ 'low' if stock<=n }}" value="{{ stock }}" max="{{ n*3 }}"></meter><b>{{ number(stock) }} / {{ '<1' if n*3<1 else number(n*3) }}</b></div>
+{% endfor %}

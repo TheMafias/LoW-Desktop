@@ -1,0 +1,16 @@
+{% set rich=p.richness or {} %}
+<small class="terrain-facts"><span tabindex="0" aria-describedby="flow-vegetation">Vegetation {{ p.vegetation }}%</span> · <span tabindex="0" aria-describedby="flow-rock">Rockiness {{ p.rockiness }}%</span> · <span tabindex="0" aria-describedby="flow-richness">Richness {{ number(rich.values()|sum / rich|length) if rich else '—' }}%</span></small>
+<div class="flow-tip" id="flow-vegetation" role="tooltip" hidden><strong>Vegetation</strong><p>Dense vegetation favors wood and luxuries. Open land favors food and mounts.</p></div>
+<div class="flow-tip" id="flow-rock" role="tooltip" hidden><strong>Rockiness</strong><p>Rocky land favors stone and ores but reduces food and mount yields. At 70% or more, defenders gain 10% strength.</p></div>
+<div class="flow-tip" id="flow-richness" role="tooltip" hidden><strong>Base richness · Average</strong><p>Each resource uses its own percentage before weather and staffing. 100% gives the district’s full base output.</p>
+{% for good,value in rich.items() %}<div class="flow-entry"><span>{{ good }}</span><b>{{ value }}%</b></div>{% endfor %}</div>
+
+{% if p.global_temp is defined %}
+<div class="flow-tip" id="flow-weather" role="tooltip" hidden>
+<strong>Local temperature · {{ p.temperature|int }}°</strong>
+<div class="flow-entry"><span>Global temperature</span><b>{{ p.global_temp }}°</b></div>
+<div class="flow-entry"><span>Latitude</span><b>{{ '%+d'|format(p.get('base_temperature',50)-50) }}°</b></div>
+<div class="flow-entry"><span>Next week here</span><b>{{ p.next_temp|int }}°</b></div>
+<p>The north and south are colder than the center. Local weather affects farms, stables and wood use for heating.</p>
+</div>
+{% endif %}

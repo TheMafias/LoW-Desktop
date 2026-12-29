@@ -1,0 +1,20 @@
+<div id="clock" data-view="{{ clock_view or '' }}" data-turn="{{ campaign.turn }}"
+             data-speed="{{ speed }}" data-intervals="{{ intervals|tojson }}">
+            <div class="calendar">
+                <time datetime="{{ clock.iso }}">Year {{ clock.year }}</time>
+                <small id="year-week">Week {{ clock.week }}</small>
+                <small><span id="season">{{ clock.season }}</span> <b id="weather" title="Global temperature. Select a settlement for local weather." style="--temp:{{ clock.temperature }}">{{ clock.temperature }}°</b></small>
+            </div>
+            {% if clock_view %}
+            <button id="play" title="Play or pause (Space)" aria-pressed="false">▶ Paused</button>
+            <div class="rates" role="group" aria-label="Game speed">
+                {% for interval in intervals %}
+                <button data-speed="{{ loop.index }}" title="{{ interval / 1000 }} seconds per week ({{ loop.index }})"
+                        aria-label="Speed {{ loop.index }}" aria-pressed="{{ 'true' if loop.index == speed else 'false' }}">{{ loop.index }}</button>
+                {% endfor %}
+            </div>
+            <button id="step" title="Advance one week and pause (.)" aria-label="Advance one week">+1 week</button>
+            {% else %}
+            <a href="/map" title="Return to the map to play">Ⅱ Paused</a>
+            {% endif %}
+        </div>

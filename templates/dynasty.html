@@ -1,0 +1,114 @@
+{% macro date_label(m) %}{{ m|family_date }}{% endmacro %}
+{% macro fields(id) %}<input type="hidden" name="ruler" value="{{ ruler.id }}"><input type="hidden" name="member" value="{{ id }}">{% endmacro %}
+{% macro portrait(p) %}
+{% set hair=['#40281e','#a76839','#543222','#c59653','#302526'][p.id|int%5] if p.age<55 else '#bdb6ac' %}
+<svg class="noble" viewBox="0 0 60 60" aria-hidden="true">
+<circle cx="30" cy="30" r="28" fill="#122331"/><circle cx="30" cy="30" r="25" fill="{{ court.color }}" opacity=".55"/>
+<path d="M9 46Q13 39 26 37H34Q47 39 51 46Q31 68 9 46" fill="#253b48"/>
+<path d="m18 40 12 13 12-13-12-5Z" fill="#ecd4a3"/>
+<path d="M25 30v10l5 5 5-5V30" fill="#b07c5b"/>
+<path d="M19 21Q19 9 30 9T41 21L39 31 33 37H27L21 31Z" fill="#e4b489"/>
+<path d="M18 28Q12 8 30 8T42 28L37 18Q29 22 22 18Z" fill="{{ hair }}"/>
+<path d="m23 25 4 1m6 0 4-1m-10 7h6" stroke="#543427" stroke-linecap="round" fill="none" stroke-width="1.6"/>
+{% if p.id==family.ruler and court.royal %}<path d="m19 17-2-9 8 5 5-9 5 9 8-5-2 9Z" fill="#f4cc73" stroke="#8a5626"/>{% endif %}
+<circle cx="30" cy="30" r="28" fill="none" stroke="#bfa16d" stroke-width="1.6"/>
+</svg>
+{% endmacro %}
+{% macro skills_for(p) %}
+<div class="stats abilities">{% for skill in skills %}<span>{{ skill|title }}<meter min="0" max="10" value="{{ p.skills[skill] }}"></meter><b>{{ p.skills[skill] }}</b></span>{% endfor %}</div>
+{% endmacro %}
+{% macro identity(p) %}
+<div class="court-person">{{ portrait(p) }}<div><strong>{{ p.name }}</strong><small>{{ 'Died at' if p.died else 'Age' }} {{ p.age }} ·
+{% if p.died %}{{ date_label(p.died) }}{% elif p.id==ruler.id %}{{ 'King' if court.royal else 'Head of house' }}{% elif acting and p.id==acting.id %}Regent{% elif p.retired %}Excluded from succession{% elif line and p.id==line[0] %}Heir{% elif p.origin %}House {{ p.origin }}{% elif p.age<18 %}Student{% else %}Noble{% endif %}{% if p.office %} · {{ p.office|title }}{% endif %}</small></div></div>
+{% endmacro %}
+{% if not family %}
+<p>Create a house to establish its dynasty.</p>
+{% else %}
+{% set base='/api/dynasty/' ~ court.id ~ '/' %}
+<select id="court-select" aria-label="View noble house">{% for h in houses %}<option value="{{ h.id }}" {{ 'selected' if h.id==court.id }}>House {{ h.name }}{{ ' · Yours' if h in controlled }}</option>{% endfor %}</select>
+{% if panel!='intrigue' %}<nav class="estate-tabs" aria-label="Dynasty">
+{% for key,label in [('dynasty','Court'),('family','Family'),('succession','Succession')] %}<button data-panel="{{ key }}" data-court="{{ court.id }}" aria-pressed="{{ 'true' if panel==key else 'false' }}">{{ label }}</button>{% endfor %}
+</nav>{% endif %}
+{% if not editable %}<small>Viewing a rival court · Read only</small>{% endif %}
+{% if panel=='intrigue' %}
+{% include 'intrigue.html' %}
+{% elif panel=='dynasty' %}
+<div class="place">
+{{ identity(ruler) }}
+<small>Reigning since {{ date_label(family.reigns[-1].start) }}</small>
+{% if ruler.get('prison_until',0)>now %}<p class="loss">Imprisoned until {{ date_label(ruler.prison_until) }} · {{ acting.name if acting else 'Council' }} governs.</p>{% endif %}
+{% if ruler.age<18 %}<p class="gain">Regency · {{ acting.name if acting else 'Council' }} governs until {{ date_label(ruler.born+216) }}.</p>{% endif %}
+{{ skills_for(ruler) }}
+<details><summary>Personality and abilities</summary>
+{% for key,n in ruler.traits.items() %}<div class="pair"><span>{{ key|title }}</span><meter value="{{ n }}" max="100"></meter><b>{{ n }}</b></div>{% endfor %}
+{% for key in ['leadership','intelligence','intrigue'] %}<div class="pair"><span>{{ key|title }}</span><b>{{ ruler.skills[key] }} / 10</b></div>{% endfor %}
+</details>
+{% if inspection %}{% include 'council_debug.html' %}{% endif %}
+<div class="pair"><span>Renown · {{ family.renown }}</span><span>{{ family.reigns|length }} reign{{ 's' if family.reigns|length!=1 }}</span></div>
+</div>
+<button class="holding" data-panel="succession" data-court="{{ court.id }}"><span>Next in line<small>{{ laws[family.law] }}</small></span><span>{{ people[line[0]].name if line else 'No heir' }}</span>›</button>
+{% if editable %}<button class="link" data-panel="intrigue" data-court="{{ court.id }}">{{ icon('intrigue') }} {{ 'Active conspiracy' if plot else 'Loyalty and relationships' }} →</button>{% endif %}
+<h2>{{ 'Royal' if court.royal else 'House' }} council</h2>
+{% for job,skill in posts.items() %}
+{% set officer=people.get(family.offices.get(job)) %}
+<div class="item">
+<div class="pair"><strong>{{ job|title }}</strong><span class="gain">{{ '+' ~ court.court[job] ~ '% tax' if job=='steward' else '+' ~ court.court[job] ~ '% defense' if job=='marshal' else court.court[job] ~ 'd earlier peace' }}</span></div>
+<small>{{ officer.name if officer else 'Vacant' }} · {{ skill|title }}</small>
+{% if editable %}
+<form method="post" action="{{ base }}office"><input type="hidden" name="ruler" value="{{ ruler.id }}"><input type="hidden" name="post" value="{{ job }}">
+<div class="inline"><label><select name="member" aria-label="Choose {{ job }}" required><option value="">Select noble</option>
+{% for p in people.values() if not p.died and p.age>=18 and p!=acting and p!=officer %}<option value="{{ p.id }}">{{ p.name }} · {{ p.skills[skill] }}{{ ' (' ~ p.office ~ ')' if p.office }}</option>{% endfor %}
+</select></label><button>Appoint</button></div></form>{% endif %}
+</div>{% endfor %}
+<p>Each post adds its skill to half the governing ruler’s or regent’s skill, rounded down. Moving a noble vacates their previous post. A chancellor also improves alliance prospects.</p>
+{% elif panel=='family' %}
+<h2>Family tree <em>{{ people|length }} members</em></h2>
+{% for p in relatives %}
+<details class="kin {{ 'branch' if p.parents }}" id="kin-{{ p.id }}">
+<summary>{{ identity(p) }}</summary>
+<small>Born {{ date_label(p.born) }}{% if p.branch %} · {{ p.branch }}{% endif %}</small>
+{% if p.parents %}<p>Parents · {% for id in p.parents %}{{ people[id].name }}{{ ' and ' if not loop.last }}{% endfor %}</p>{% endif %}
+{% if p.spouse %}<p>Spouse · {{ people[p.spouse].name if p.spouse in people else p.spouse|replace("foreign:","House ") }}</p>{% endif %}
+{% for id in p.get('late_spouses',[]) %}<small>Late spouse · {{ people[id].name }}</small>{% endfor %}
+{% if p.children %}<p>Children · {{ p.children|map(attribute='name')|join(', ') }}</p>{% endif %}
+{{ skills_for(p) }}
+{% if editable and p.id in nobles %}<button class="link" data-panel="intrigue" data-court="{{ court.id }}">Loyalty · {{ nobles[p.id].loyalty }}/100 →</button>{% endif %}
+{% if not p.died %}
+{% if p.next_child %}<small>Child expected · {{ date_label(p.next_child) }}</small>{% endif %}
+{% if editable %}
+{% if p.age < 18 %}
+<form method="post" action="{{ base }}educate">{{ fields(p.id) }}
+<label>Education · +1 each birthday until 18<select name="skill">{% for s in skills %}<option value="{{ s }}" {{ 'selected' if s==p.focus }}>{{ s|title }}</option>{% endfor %}</select></label><button>Set studies</button></form>
+{% elif not p.spouse and not p.origin %}
+<form method="post" action="{{ base }}marry" title="Arrange this marriage for 100 gold?">{{ fields(p.id) }}
+<label>Marriage · Minor noble house<select name="match">{% for house,skill in matches.items() %}<option value="{{ house }}">{{ house }} · {{ skill|title }} 9</option>{% endfor %}</select></label>
+<button {{ 'disabled' if court.get('treasury',0)<100 }}>Arrange marriage · 100 gold</button></form>
+{% endif %}
+<form method="post" action="{{ base }}rename">{{ fields(p.id) }}<div class="inline"><label>Name<input name="name" value="{{ p.name }}" maxlength="30" required></label><button>Rename</button></div></form>
+{% endif %}{% endif %}
+</details>
+{% endfor %}
+<p>Children inherit a mix of both parents’ abilities. A family can welcome up to two children while both parents are under 46.</p>
+{% else %}
+<div class="place">{{ identity(ruler) }}<small>{{ laws[family.law] }}{{ ' · Named heir' if family.choice }}</small></div>
+<h2>Line of succession</h2>
+{% for id in line %}<div class="item"><div class="pair">{{ identity(people[id]) }}<b>{{ loop.index }}</b></div>
+{% if editable and loop.index>1 %}<form action="{{ base }}name_heir" method="post">{{ fields(id) }}<button>Designate heir</button></form>{% endif %}</div>
+{% else %}<p>No direct successor. A distant cousin will inherit if the ruler dies.</p>{% endfor %}
+{% if editable %}
+<h2>Inheritance law</h2>
+<form method="post" action="{{ base }}law">{{ fields(ruler.id) }}
+<select name="law" aria-label="Inheritance law">{% for key,label in laws.items() %}<option value="{{ key }}" {{ 'selected' if key==family.law }}>{{ label }}</option>{% endfor %}</select>
+<button>Apply law and clear designation</button></form>
+<p>Eldest branch follows descendants before collateral kin. Oldest relative favors age. A named heir takes priority for this reign.</p>
+{% if line and ruler.age>=18 %}
+<form action="{{ base }}abdicate" method="post" title="Permanently retire {{ ruler.name }} and install {{ people[line[0]].name }}?">{{ fields(line[0]) }}
+<button class="danger">Abdicate in favor of {{ people[line[0]].name }}</button></form>
+{% if people[line[0]].age<18 %}<small>A regent will govern until the heir turns 18.</small>{% endif %}
+{% endif %}{% endif %}
+<details><summary>Reigns <b>{{ family.reigns|length }}</b></summary>
+{% for reign in family.reigns|reverse %}<p>{{ people[reign.ruler].name }}<small>{{ date_label(reign.start) }} – {{ date_label(reign.end) if reign.end else 'present' }} {{ reign.reason|default('') }}</small></p>{% endfor %}
+</details><details><summary>House chronicle</summary><div data-paginate="5">
+{% for entry in family.history %}<div class="item"><small>{{ date_label(entry.when) }}</small>{{ entry.text }}</div>{% endfor %}</div></details>
+{% endif %}
+{% endif %}

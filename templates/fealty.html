@@ -1,0 +1,138 @@
+{% macro order(action, label, target='', enemy='', confirm='') %}
+<form action="/api/fealty/{{ action }}" method="post" {% if confirm %}title="{{ confirm }}"{% endif %}>
+<input type="hidden" name="target" value="{{ target }}"><input type="hidden" name="enemy" value="{{ enemy }}">
+<button>{{ label }}</button>
+</form>
+{% endmacro %}
+{% macro recovery(h) %}
+{% if h.get('recovery_until',0)>today %}
+<small class="loss">Rebellion fatigue until {{ day_label(h.recovery_until) }} · Banners are less likely to support another revolt.
+{% if h.no_revolt_until>today %}Cannot challenge the Crown until {{ day_label(h.no_revolt_until) }}.{% endif %}</small>
+{% endif %}
+{% endmacro %}
+{% set f=fealty %}
+<section data-section="Fealty" data-count="{{ (f.petitioners|length if player.royal else 0) + (1 if player.summons else 0) }}">
+<div class="place"><small>{{ player.rank }} · {{ player.region }}</small>
+<h2>House {{ player.name }}</h2>
+{{ recovery(player) }}
+{% if player.liege %}<div class="pair">Oath to {{ player.liege }} <b>{{ player.dues|default(20) }}% tax</b></div>
+<div class="pair">Crown allegiance {{ oath(player,false,'player') }}</div>
+{% if player.rank=="Minor lord" %}<div class="pair">Warden allegiance {{ oath(player,true,'player') }}</div>{% endif %}
+<small>Banners may be called in any war.</small>{% endif %}
+<div class="pair">Crown legitimacy <b>{{ king.legitimacy|default(75) }} / 100</b></div>
+<small>Below 50, wardens can rebel at 35 allegiance. At 90, the threshold drops to 20.</small></div>
+
+{% if f.defenses %}
+<h2>Defend the Crown</h2>
+<small>When attacked, summon any available house, including the attacker’s own vassals. Each house may accept or refuse.</small>
+{% for front in f.defenses %}
+<div class="item">
+<strong>{{ front.enemy.rank }} · House {{ front.enemy.name }} attacked the Crown</strong>
+{% if front.choices %}
+<form action="/api/fealty/call" method="post">
+<input type="hidden" name="enemy" value="{{ front.enemy.id }}">
+<label>Summon against {{ front.enemy.name }}
+<select name="target" required>
+<option value="" selected disabled>Choose a house…</option>
+{% for v in front.choices %}
+<option value="{{ v.id }}">{{ v.name }} · {{ v.rank }}{{ ' · Borders enemy' if v.name in front.adjacent }} · {{ v.allegiance }} allegiance</option>
+{% endfor %}
+</select></label>
+<button>Call banners against {{ front.enemy.name }}</button>
+</form>
+{% else %}<small>No houses available to answer this call.</small>{% endif %}
+{% for v in f.peers.values() if v.summons and v.summons.liege==player.id and v.summons.enemy==front.enemy.id %}
+<small>{{ v.name }} · Awaiting reply</small>
+{% endfor %}
+</div>
+{% endfor %}
+{% endif %}
+{% if player.summons %}
+{% set call=player.summons %}
+<div class="item"><strong class="loss">{{ f.peers[call.liege].name }} calls your banners</strong>
+<p>Join the war against {{ f.peers[call.enemy].name }} by {{ day_label(call.due) }}. You command your own troops. Your reply is required. AI vassals weigh allegiance to their lord against the king’s legitimacy and their trust in him.</p>
+{% if decree and decree.allies %}<p>Your side · {{ decree.allies|join(', ') }}<br>Opposition · {{ decree.opponents|join(', ') }}</p>{% endif %}
+{{ order('accept','Join war · +8 allegiance','','','Enter this war?') }}
+{{ order('refuse','Refuse · −' ~ f.refusal ~ ' allegiance') }}</div>
+{% endif %}
+{% if king.succession_until|default(0)>today %}
+<h2>Disputed succession</h2><div class="item">
+<p>Recognition closes {{ day_label(king.succession_until) }}. A challenge requires legitimacy below 60. Take the royal seat to seize the throne.</p>
+{% if not player.royal %}
+{% if player.id in king.sworn|default([]) %}<strong class="gain">You recognized this monarch.</strong>
+{% else %}{{ order('swear','Recognize · +10 allegiance, +3 legitimacy') }}
+{% if king.legitimacy<60 %}{{ order('challenge','Contest the throne','','','Go to war for the throne?') }}{% endif %}{% endif %}
+{% else %}<small>{{ king.sworn|length }} houses have recognized your reign.</small>{% endif %}</div>
+{% endif %}
+
+{% if player.royal %}
+<h2>Petitions <em>{{ f.petitioners|length }} pending</em></h2>
+{% for v in f.petitioners %}<div class="item"><strong>{{ v.name }} · {{ v.region }}</strong>
+<p>{{ 'Replace ' ~ f.peers[v.overlord_id].name ~ ' as warden' if v.petition.kind=='office' else 'Reduce dues by 5 points for at least one year' }} · Due {{ day_label(v.petition.due) }}</p>
+{% set review=f.reviews[v.id] %}
+{% if review.claim %}<strong>Case for appointment · {{ review.claim.score }} / 20</strong>
+{% for reason,n in review.claim.factors.items() %}<small>{{ reason }} {{ "%+d"|format(n) }}</small>{% endfor %}{% endif %}<small>{{ 'Famine · ' if review.famine }}{{ 'Population falling · ' if review.declining }}{{ 'Recent war · ' if review.war }}{{ v.dues|default(20) }}% dues</small>
+<div class="inline">{{ order('grant','Grant',v.id,'','Grant this petition?') }}{{ order('deny','Deny · −' ~ review.penalty ~ ' allegiance',v.id) }}</div></div>
+{% else %}<small>No petitions await a ruling.</small>{% endfor %}
+<details class="item"><summary>Replace a warden</summary>
+<p>Appoint a minor lord from the same region. The former warden becomes their vassal. The new warden gains 20 allegiance, the old loses 25 and the Crown loses 5 legitimacy. The office is protected for 26 weeks.</p>
+<form action="/api/fealty/appoint" method="post" title="Transfer regional authority and taxes?">
+<label>Successor<select name="target" required>{% for v in f.candidates|sort(attribute='region') %}
+<option value="{{ v.id }}">{{ v.region }} · {{ v.name }} for {{ f.peers[v.overlord_id].name }}</option>{% endfor %}</select></label><button>Appoint warden</button></form></details>
+{% else %}
+{% if f.merit or player.rank=="Warden" %}
+<details class="item"><summary>{{ 'Compete for wardenship' if f.merit else 'Challenge royal authority' }}</summary>
+{% if f.merit %}
+<h2>Appointment case <em>{{ f.merit.score }} / 20</em></h2>
+{% for reason,n in f.merit.factors.items() %}<div class="pair">{{ reason }} <b>{{ "%+d"|format(n) }}</b></div>{% endfor %}
+<p>The AI king favors petitions at 20 points. Defend your lands or defeat foreign forces for military credit. Submit your petition below.</p>
+{% else %}
+<p>Canvass neighboring wardens to encourage refusal of royal orders. A scandal costs the king 6 legitimacy. Each campaign lowers your Crown allegiance by 7.</p>
+{% endif %}
+<small>75 gold per action · Once every 13 weeks. Backing and favor expire after a year without action. Exposed intrigue costs 6 allegiance to your liege and up to 6 court favor.</small>
+{% if f.challenge %}<small>Backing · {{ f.challenge.get('support',[])|length }} houses · Expires {{ day_label(f.challenge.expires) }}</small>{% endif %}
+{% if player.campaign_until|default(0)>today %}<p>Available {{ day_label(player.campaign_until) }}</p>{% else %}
+<form method="post" action="/api/fealty/campaign" title="Spend 75 gold on this campaign?">
+<button name="method" value="canvass">Seek backing</button>
+{% if f.merit %}<button name="method" value="favor">Serve at court</button>{% endif %}
+<button name="method" value="expose">Spread scandal</button></form>
+{% endif %}</details>{% endif %}
+<details class="item" {{ 'open' if player.petition }}><summary>Petition the Crown</summary>
+{% if player.petition %}<p>{{ 'Tax relief' if player.petition.kind=='relief' else 'Wardenship' }} pending until {{ day_label(player.petition.due) }}.</p>
+{% elif player.appeal_until|default(0)>today %}<p>Next petition {{ day_label(player.appeal_until) }}</p>
+{% else %}<p>One request per 26 weeks. Denial costs 3 Crown allegiance, or 8 in severe hardship. The Crown has four weeks to rule.</p>
+<form action="/api/fealty/petition" method="post">
+{% if player.dues|default(20)>10 %}<button name="kind" value="relief">Request 5 points of tax relief</button>{% endif %}
+{% if player.rank=='Minor lord' %}<button name="kind" value="office">Seek the wardenship</button>{% endif %}</form>{% endif %}</details>
+{% endif %}
+
+{% if player.rank=='Warden' %}
+<h2>Regional disputes</h2>
+{% if player.mediation_until|default(0)>today %}<small>Next intervention {{ day_label(player.mediation_until) }}</small>
+{% else %}{% for w in f.local_wars %}<div class="item">{{ w.house }} vs {{ w.target_house }}
+<p>Impose four weeks of peace. Both sides gain 5 warden allegiance, once per 12 weeks.</p>
+{{ order('arbitrate','Impose peace',f.by_name[w.house].id,f.by_name[w.target_house].id) }}</div>
+{% else %}<small>No local wars awaiting intervention.</small>{% endfor %}{% endif %}
+{% endif %}
+{% if f.vassals %}<h2>Direct vassals <em>{{ f.vassals|length }} houses</em></h2>
+{% for v in f.vassals %}<details class="item"><summary>{{ crest(v) }} {{ v.name }} <small>{{ v.dues|default(20) }}% dues</small></summary>
+{{ recovery(v) }}
+<div class="pair">Allegiance to you {{ oath(v,player.rank=="Warden",'subject') }}</div>
+{% if player.rank=="Warden" %}<div class="pair">Crown allegiance {{ oath(v,false,'subject') }}</div>
+{% for option,label in f.aid[v.id].items() %}
+<form action="/api/fealty/support" method="post" title="{{ label }}?">
+<input type="hidden" name="target" value="{{ v.id }}"><button name="support" value="{{ option }}">{{ label }}</button></form>
+{% endfor %}{% endif %}
+<small>{{ v.region }} · All wars</small>
+{% if v.summons %}<p>Called against {{ f.peers[v.summons.enemy].name }} · Reply due {{ day_label(v.summons.due) }}</p>
+{% elif v.service_until|default(0)>today %}<small>Next call {{ day_label(v.service_until) }}</small>
+{% else %}{% for enemy in f.calls[v.id] %}
+{% set cost=f.banner_costs[enemy.id] %}
+{% if cost %}<small class="loss">{{ 'Weaker' if cost==10 else 'Equal' }} enemy · −{{ cost }} allegiance from each vassal, once per war.</small>{% endif %}{{ order('call','Call banners against ' ~ enemy.name,v.id,enemy.id) }}{% else %}{% if f.defenses %}<small>Use Defend the Crown above for royal summons.</small>{% else %}<small>No eligible war for this oath.</small>{% endif %}{% endfor %}{% endif %}
+{% if v.terms_until|default(0)>today %}<p>Terms locked until {{ day_label(v.terms_until) }}</p>
+{% else %}<form action="/api/fealty/terms" method="post"><input type="hidden" name="target" value="{{ v.id }}">
+<label>Annual dues<select name="rate">{% for rate in f.rates %}<option value="{{ rate }}" {{ 'selected' if rate==v.dues|default(20) }}>{{ rate }}%</option>{% endfor %}</select></label>
+<small>Each extra tax point costs 1 allegiance. Lowering dues restores allegiance.</small>
+<button>Set terms · 13-week lock</button></form>{% endif %}</details>{% endfor %}{% endif %}
+
+</section>
