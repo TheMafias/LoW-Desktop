@@ -138,8 +138,11 @@ def outlook(places, turn=None, deficits=None, *, signed=None):
     return needs, spare
 
 
-def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=None, aid=False, vendor=None, shipping=None, wars=None, exchange=False, open_roads=False):
+def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=None, aid=False, vendor=None, shipping=None, wars=None, exchange=False, open_roads=False, tolls=None):
+    """Pass tolls, the travel cost of each town, when scoring many pairs."""
     best = None
+    if tolls is None:
+        tolls = {pid:travel.cost(p) for pid,p in places.items()}
     budget = max(0, buyer.get("treasury",0)//4)
     if council and not council.get("emergency"):
         budget = min(budget,max(0,buyer["treasury"]-council.get("budget",{}).get("reserve",0)))
@@ -148,22 +151,24 @@ def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=
     quotes = {}
     policy = (council or {}).get("policy",{})
     negotiable = not aid and seller.get("owner_id")==PLAYER_ID
+    sources = [(source,stock) for source,stock in spare.items()
+               if not places[source].get("siege") and places[source].get("house")==seller["name"]]
     for target, short in needs.items():
         if not short or places[target].get("siege") or places[target].get("house") != buyer["name"]:
             continue
         report = (council or {}).get("assessment",{}).get("towns",{}).get(target,{})
-        for source, stock in spare.items():
-            if places[source].get("siege") or places[source].get("house") != seller["name"]:
+        wanted = []
+        for good, gap in short.items():
+            rescue_priority = relief.priority(report,good)
+            if not gap or (aid and good!="Food" and not rescue_priority):
                 continue
-            vehicle=roundtrip.current(source,target,places)
-            if vehicle and vehicle.get("active"): continue
+            priority = 3 if good=="Food" else 2 if good=="Wood" and report.get("crisis") in ("Emergency","Collapse") else int(bool(purchase(report,good)))
+            wanted.append((good,gap,rescue_priority,max(priority,rescue_priority)))
+        for source, stock in sources:
             land = None
-            for good, gap in short.items():
-                rescue_priority = relief.priority(report,good)
-                if not gap or stock.get(good,0)<=0 or (aid and good!="Food" and not rescue_priority):
+            for good, gap, rescue_priority, priority in wanted:
+                if stock.get(good,0)<=0:
                     continue
-                priority = 3 if good=="Food" else 2 if good=="Wood" and report.get("crisis") in ("Emergency","Collapse") else int(bool(purchase(report,good)))
-                priority = max(priority,rescue_priority)
                 if best and priority < best[0][0]:
                     continue
                 if good not in quotes:
@@ -185,6 +190,8 @@ def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=
                 if limit is not None:
                     amount = min(amount, limit)
                 if land is None:
+                    if roundtrip.current(source,target,places):
+                        break  # That route's carrier is still away.
                     land = (list(graph.shortest(source,target)) if open_roads else
                             road(places,graph,sea,source,target,wars))
                     passage = []
@@ -195,15 +202,13 @@ def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=
                             passage = naval.passage(coast,source,target)
                     if not land and not passage:
                         break
-                sea_route = passage and (not vehicle or vehicle.get("by_sea")) and (not land or len(passage)-1<travel.points(land,places) or
+                    land_weeks = sum(tolls.get(pid,1) for pid in land[1:])
+                sea_route = passage and (not land or len(passage)-1<land_weeks or
                                           good!="Mounts" and stock["Mounts"]*UNITS_PER_MOUNT<amount)
                 if sea_route:
                     amount = min(amount,sum(naval.holds(places[source],busy,source)))
                 path = passage if sea_route else land
-                if vehicle:
-                    if vehicle.get("by_sea") and not sea_route: continue
-                    amount=min(amount,vehicle["capacity"])
-                if not sea_route and not vehicle:
+                if not sea_route:
                     amount=min(amount,int(stock["Mounts"])*UNITS_PER_MOUNT)
                 if amount <= 0:
                     continue
@@ -213,7 +218,7 @@ def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=
                 if partners and seller["name"] not in partners and sum(partners.values())>=10:
                     familiarity = 1.4
                 urgency = policy.get("prices",{}).get(good,1)
-                duration = len(path)-1 if sea_route else travel.points(path,places)
+                duration = len(path)-1 if sea_route else land_weeks
                 rating = (priority, amount*urgency*familiarity/(price*duration), -duration)
                 if best is None or rating > best[0]:
                     trip = (sea_cargo(places,coast,source,target,good,amount,busy) if sea_route
@@ -329,12 +334,12 @@ class Default(ValueError):
         super().__init__(message)
 
 
-def prepare(offer, places, houses, spare):
+def prepare(offer, places, houses, spare, network=None):
     source,target=offer["origin"],offer["destination"]
     seller,buyer=houses[offer["sender"]],houses[offer["receiver"]]
     if offer["gold"] and buyer.get("treasury",0)<offer["gold"]:
         raise Default(buyer["name"],"The buyer can no longer afford the deal.")
-    graph,sea=roads(places)
+    graph,sea=network or roads(places)
     path=road(places,graph,sea,source,target)
     available={g:min(n,places[source]["stockpiles"].get(g,0)) for g,n in spare[source].items()}
     goods=[]; returns=[]
@@ -937,7 +942,7 @@ def review(turn):
                     reply=offer["counter"]
                     proposal.update(amount=reply["amount"],payments=reply["payments"],gold=reply["payments"].get("Gold",0))
                 verify_weekly(proposal,houses,spare)
-                prepare(proposal,places,houses,spare)
+                prepare(proposal,places,houses,spare,(graph,sea))
             except ValueError:
                 viable=False
         if turn >= offer["expires"] or not viable:
@@ -1007,6 +1012,7 @@ def review(turn):
     cooling = {r["_id"] for r in db.trade_cooldowns.find() if r["until"]>turn}
     suppressed = {r["_id"] for r in db.trade_reminders.find() if r["until"]>turn}
     deliveries,purchases = buying_history(turn)
+    tolls = {pid:travel.cost(p) for pid,p in places.items()}  # Roads are fixed during a review.
     # During candidate scoring, peace and transit permissions are fixed.
     # Only send affected traders through the full route checks.
     restricted = {r["target"] for r in wars[None] if r["kind"]=="transit"}
@@ -1040,14 +1046,14 @@ def review(turn):
                                    demand,
                                    supply_by_house[seller],
                                    graph,sea,prices,plan,aid,councils.get(houses[seller]["id"]),shipping,wars,
-                                   exchange=bool(plan and houses[seller]["id"] in councils),open_roads=open_roads)
+                                   exchange=bool(plan and houses[seller]["id"] in councils),open_roads=open_roads,tolls=tolls)
             if not candidate and aid and commercial:
                 # An emergency food appeal must not exclude a paid industrial purchase.
                 aid = False
                 candidate = best_offer(houses[buyer],houses[seller],places,demand,
                     supply_by_house[seller],graph,sea,prices,
                     plan,False,councils.get(houses[seller]["id"]),shipping,wars,
-                    exchange=bool(plan and houses[seller]["id"] in councils),open_roads=open_roads)
+                    exchange=bool(plan and houses[seller]["id"] in councils),open_roads=open_roads,tolls=tolls)
             if candidate:
                 rating,offer = candidate
                 view = (plan or {}).get("views",{}).get(seller,{})
@@ -1108,10 +1114,10 @@ def review(turn):
                                                   vendor.get("memories",()),buyer)
                     payer = terms.standing(deliveries[seller,buyer],vendor,buyer)
                     if confidence>=40 and payer!="Unreliable":
-                        swap = terms.barter(*barter_args,recurring=True)
+                        swap = terms.barter(*barter_args,recurring=True,places=places)
                 ongoing_swap = bool(swap)
                 if not swap:
-                    swap = terms.barter(*barter_args)
+                    swap = terms.barter(*barter_args,places=places)
                 # The original carrier collects return goods; no second ship is required.
                 # Transit rights belong to the sender of each leg. If the buyer
                 # cannot send goods back, consider a cash purchase instead.
@@ -1215,7 +1221,7 @@ def review(turn):
         else:
             # Only skip invalid proposals before any stock or gold changes hands.
             try:
-                shipments = prepare(offer,places,houses,spare)
+                shipments = prepare(offer,places,houses,spare,(graph,sea))
             except ValueError:
                 continue
             send_shipments(offer,turn,places,houses,spare,shipments)
