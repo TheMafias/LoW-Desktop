@@ -68,7 +68,6 @@
 {% endfor %}
 </details>
 </section>
-{% include "trade_requests.html" %}
 {% include 'weekly_shipments.html' %}
 {% include 'merchant_fleets.html' %}
 <section data-section="Negotiations" data-count="{{ offers|length }}">
@@ -77,10 +76,6 @@
 <small>Gold is paid at departure. Goods travel both ways and can be raided.</small>
 {% for t in offers %}
 {{ offer_card(t) }}{% else %}<p>No offers pending.</p>{% endfor %}
-</section>
-<section data-section="Agreements" data-count="{{ agreements|length }}"><h2>Weekly agreements</h2>
-{% if not agreements %}<p>No active agreements.</p>{% endif %}
-{% include 'trade_agreements.html' %}
 </section>
 <section data-section="Caravans" data-count="{{ transit|length }}">
 <div class="command-stats"><span>On the road<strong>{{ transit|length }} shipments</strong></span><span>At risk<strong class="{{ 'loss' if risk_routes }}">{{ risk_routes }} routes</strong></span><span>Recent raids<strong>{{ raids|length }} incidents</strong></span></div>
@@ -94,7 +89,7 @@
 {% if index.get(t.origin,{}).owned and index.get(t.destination,{}).owned %}
 <button data-pair-from="{{ t.origin }}" data-pair-to="{{ t.destination }}">Manage route</button>
 {% elif index.get(t.origin,{}).owned or index.get(t.destination,{}).owned %}
-<button data-panel="trade" data-province="{{ t.origin if index[t.origin].owned else t.destination }}" data-tab="Agreements">Agreements ›</button>{% endif %}</div>
+<button data-panel="trade" data-province="{{ t.origin if index[t.origin].owned else t.destination }}" data-tab="Routes">Routes ›</button>{% endif %}</div>
 {% endmacro %}
 {% if at_risk %}{% set danger=at_risk[0] %}{% set crossing=danger.threat.target if danger.threat and not danger.threat.guarded else danger.path[danger.step] %}
 <div class="command-card danger"><strong>{{ 'Raiding' if danger.threat and not danger.threat.guarded else 'Passage blocked' }} near {{ index.get(crossing,{}).get('name','the coast') }}</strong><small>{{ at_risk|length }} shipments at risk across your trade network.</small></div>

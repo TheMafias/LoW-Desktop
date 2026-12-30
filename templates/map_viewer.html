@@ -11,6 +11,8 @@
 <script>window.DEFAULT_MAP_BACKGROUND={{ url_for('static',filename='images/' ~ background)|tojson }};</script>
 {% for file in ['campaign','clock','map-viewer','atlas'] %}<script defer src="/static/js/{{ file }}.js"></script>{% endfor %}
 {% if campaign.name|lower == 'test13' %}<script defer src="/static/js/activity.js"></script>{% endif %}
+<link rel="stylesheet" href="/static/market.css">
+<script defer src="/static/js/market.js"></script>
 </head>
 <body class="atlas" data-world="{{ campaign_id }}">
 {{ symbols() }}
@@ -45,10 +47,12 @@
           {% for key,text in [('political','Houses'),('relations','Political'),('terrain','Terrain'),('logistics','Logistics'),('military','Military')] %}
           <button data-mode="{{ key }}" aria-pressed="{{ 'true' if key=='political' else 'false' }}">{{ text }}</button>
           {% endfor %}
+          <button id="open-market" type="button" aria-controls="regional-market" aria-pressed="false">{{ icon('trade') }} Market</button>
           <button id="war-dock" aria-controls="war-window" aria-pressed="false" title="Wars and peace negotiations">{{ icon('military') }} Wars <b>{{ active_wars|length }}</b></button>
         </div>
-        <button id="reopen" title="Open panel" hidden>‹</button>
     </section>
+    <button id="panel-toggle" type="button" aria-controls="panel" aria-label="Show panel" aria-expanded="false"></button>
+    <aside hidden id="regional-market" aria-label="Regional market"></aside>
     <aside id="war-window" hidden aria-label="Wars">
       <header><strong>Wars</strong><button type="button" aria-label="Close wars" data-close-wars>×</button></header>
       <div class="war-content"></div>

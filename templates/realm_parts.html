@@ -144,7 +144,6 @@
 {% if managing and focus.owned and not inline_town %}<button data-panel="province" data-province="{{ focus.id }}" title="Back to {{ focus.name }}">‹</button>
 {% endif %}
 <h1>{{ titles['province'] if panel=='trade' and inline_town else titles[panel] }}</h1>
-<button data-close title="Hide panel">×</button>
 </div>
 {% if inline_town %}
 <section id="town-window" aria-labelledby="town-title">

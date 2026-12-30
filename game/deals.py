@@ -56,8 +56,9 @@ def outlook(places, turn=None, deficits=None, *, signed=None):
     later = Counter()
     for trip in departures:
         later[trip["destination"],trip["resource"]] += trip["amount"]
+    costs = {pid:travel.cost(p) for pid,p in places.items()}
     for trip in db.caravans.snapshot():
-        if travel.eta(trip,places) > 1 and places.get(trip["destination"],{}).get("house") == trip["receiver"]:
+        if travel.eta(trip,places,costs=costs) > 1 and places.get(trip["destination"],{}).get("house") == trip["receiver"]:
             later[trip["destination"],trip["resource"]] += trip["amount"]
             if trip.get("maritime_hub") or trip.get("merchant_fleet"):
                 remaining=trip["amount"]
@@ -195,7 +196,8 @@ def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=
                             passage = naval.passage(coast,source,target)
                     if not land and not passage:
                         break
-                sea_route = passage and (not vehicle or vehicle.get("by_sea")) and (not land or len(passage)-1<travel.points(land,places) or
+                    land_time = travel.points(land,places,costs=getattr(graph,"costs",None)) if land else 0
+                sea_route = passage and (not vehicle or vehicle.get("by_sea")) and (not land or len(passage)-1<land_time or
                                           good!="Mounts" and stock["Mounts"]*UNITS_PER_MOUNT<amount)
                 if sea_route:
                     amount = min(amount,sum(naval.holds(places[source],busy,source)))
@@ -213,7 +215,7 @@ def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=
                 if partners and seller["name"] not in partners and sum(partners.values())>=10:
                     familiarity = 1.4
                 urgency = policy.get("prices",{}).get(good,1)
-                duration = len(path)-1 if sea_route else travel.points(path,places)
+                duration = len(path)-1 if sea_route else land_time
                 rating = (priority, amount*urgency*familiarity/(price*duration), -duration)
                 if best is None or rating > best[0]:
                     trip = (sea_cargo(places,coast,source,target,good,amount,busy) if sea_route
@@ -379,13 +381,16 @@ def send_shipments(offer,turn,places,houses,spare,shipments):
     remember(seller["name"],buyer["name"],"Traded supplies",5,turn,26)
     post_gold(buyer,-offer["gold"],f"Bought {label} from {seller['name']}",turn)
     post_gold(seller,offer["gold"],f"Sold {label} to {buyer['name']}",turn)
+    if offer.get("board"):
+        from game.regional_market import record
+        record(offer,turn)
 
 
 def schedule(offer, turn):
     if offer.get("weekly"):
         duration = terms.term(offer,{})
         row = dict(offer,next_due=turn+roundtrip.interval(offer)*WEEK,started=turn,duration=duration,expires=turn+duration*WEEK)
-        for k in ("prior","renewal","begins","previous","previous_amount","counter","request_id","awaiting","due","quoted"):
+        for k in ("prior","renewal","begins","previous","previous_amount","counter","awaiting","due","quoted"):
             row.pop(k,None)
         row["_id"] = db.trade_agreements.insert_one(row)
         return row
@@ -919,6 +924,9 @@ def review(turn):
     for (pid,good),original in external.items():
         needs[pid][good] = max(0,original-deficits[pid,good].get("domestic",0))
     provision_exports(places,houses,active,spare,councils,graph,sea)
+    from game import regional_market
+    regional_market.review(turn,places,houses,graph,sea,councils,needs,spare,budgets,active)
+    agreements.update(d["pair"] for d in active)
     maritime_ai.review(turn,places,houses,needs,spare,councils,budgets,graph,sea,active)
     db.strategies.update_batch({
         key:{"assessment":plan["assessment"]} for key,plan in councils.items()
@@ -930,16 +938,6 @@ def review(turn):
                 db.trade_offers.delete_one({"_id":offer["_id"]})
             continue
         viable=valid(offer,places,houses)
-        if viable and offer.get("request_id") and not offer.get("awaiting"):
-            try:
-                proposal=dict(offer)
-                if offer.get("counter"):
-                    reply=offer["counter"]
-                    proposal.update(amount=reply["amount"],payments=reply["payments"],gold=reply["payments"].get("Gold",0))
-                verify_weekly(proposal,houses,spare)
-                prepare(proposal,places,houses,spare)
-            except ValueError:
-                viable=False
         if turn >= offer["expires"] or not viable:
             if turn < offer["expires"] and any(houses.get(n,{}).get("owner_id")==PLAYER_ID for n in participants(offer)):
                 events.append(("news",f"{offer['resource']} offer between {offer['sender']} and {offer['receiver']} withdrawn because supply or access changed.",None,"trade"))
@@ -1000,7 +998,7 @@ def review(turn):
             pairs.append((a,b,commercial,friendly))
     prices = load_trade_prices().get("prices",{})
     candidates = []
-    shipping = (naval.coastline(),naval.busy(db.caravans.find())) if any(
+    shipping = (naval.coastline(),naval.busy(db.caravans.snapshot())) if any(
         naval.merchants(p) for p in places.values()) else None
     penalties = terms.penalties(turn)
     recent_spot = {r["_id"] for r in db.spot_purchases.find() if r["until"]>turn}
@@ -1108,10 +1106,10 @@ def review(turn):
                                                   vendor.get("memories",()),buyer)
                     payer = terms.standing(deliveries[seller,buyer],vendor,buyer)
                     if confidence>=40 and payer!="Unreliable":
-                        swap = terms.barter(*barter_args,recurring=True)
+                        swap = terms.barter(*barter_args,recurring=True,places=places)
                 ongoing_swap = bool(swap)
                 if not swap:
-                    swap = terms.barter(*barter_args)
+                    swap = terms.barter(*barter_args,places=places)
                 # The original carrier collects return goods; no second ship is required.
                 # Transit rights belong to the sender of each leg. If the buyer
                 # cannot send goods back, consider a cash purchase instead.
@@ -1444,8 +1442,6 @@ def respond(key, accept, form=None, *, preview=False, cancel=False, at=None):
                     or houses.get(fleet["owner"],{}).get("owner_id")!=PLAYER_ID or fleet["owner"] not in participants(offer)):
                     raise ValueError("Choose a docked merchant fleet and a new recurring commercial agreement.")
                 field="origin" if offer["sender"]==fleet["owner"] else "destination"
-                if offer.get("request_id") and fleet["home"]!=offer[field]:
-                    raise ValueError("This resource request must deliver to its specified settlement.")
                 offer=dict(offer,**{field:fleet["home"]})
                 other=offer["destination"] if field=="origin" else offer["origin"]
                 path=mf.safe_path(naval.coastline(),places,fleet["owner"],fleet["home"],fleet["home"],other)
@@ -1481,9 +1477,6 @@ def respond(key, accept, form=None, *, preview=False, cancel=False, at=None):
                 db.trade_agreements.update_one({"_id":d["_id"]},{"next_due":turn+WEEK})
                 route=mf.agreement_route(d,fleet)
                 fleet["routes"].append(route); mf.save(fleet)
-                if offer.get("request_id"):
-                    from game.requests import secure
-                    secure(offer,turn)
                 db.trade_offers.delete_one({"_id":key})
                 db.trade_cooldowns.update_one({"_id":offer["pair"]},{"until":turn+WINDOW*WEEK},upsert=True)
                 return "Per-voyage agreement signed and assigned to your merchant fleet."
@@ -1513,9 +1506,6 @@ def respond(key, accept, form=None, *, preview=False, cancel=False, at=None):
                 db.trade_agreements.update_one(target,{"successor":dict(offer,signed=True)})
                 db.trade_offers.delete_one({"_id":key})
                 return "Renewal signed. New terms begin when the current term ends."
-            if offer.get("request_id"):
-                from game.requests import secure
-                secure(offer,turn)
             dispatch(offer,turn,places,houses,spare)
             schedule(offer,turn)
         elif offer.get("aid"):

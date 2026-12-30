@@ -39,7 +39,7 @@ def direct(src,dst,good,rules=None):
         return True
     if not permits(src,b,"trade") or not permits(dst,a,"trade"):
         return False
-    for r in rules if rules is not None else db.restrictions.find():
+    for r in rules if rules is not None else db.restrictions.snapshot():
         if {r["actor"],r["target"]}!={a,b}:
             continue
         if r["kind"]=="embargo" or (r["good"]==good and r["kind"]==("exports" if r["actor"]==a else "imports")):
@@ -77,6 +77,7 @@ def path(places,graph,sea,start,end,sender,wars,rules,risk_for=None,military=Fal
     if hasattr(graph,"shortest"):
         graph.shortest(end,start)
         hops = graph.hops[end]
+    costs = getattr(graph, "costs", None)
     queue=[(0,[start],0)]
     best={start:(0,[start])}
     seen=set()
@@ -99,7 +100,8 @@ def path(places,graph,sea,start,end,sender,wars,rules,risk_for=None,military=Fal
                 continue
             risk=4*bool(p.get("occupation"))+sum(3 for g in p.get("foreign_units",[])
                                                 if g["owner_house"] in wars.get(sender,()))
-            cost=score+travel.cost(places[nxt])+risk+(risk_for(pid,nxt) if risk_for else 0)
+            terrain = costs[nxt] if costs and nxt in costs else travel.cost(p)
+            cost=score+terrain+risk+(risk_for(pid,nxt) if risk_for else 0)
             candidate=(cost,route+[nxt])
             if nxt not in best or candidate<best[nxt]:
                 best[nxt]=candidate

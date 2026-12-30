@@ -160,6 +160,18 @@ def diplomatic_envoy():
         return jsonify(messages=[str(exc)],retry=True)
 
 
+@map_routes.route("/api/regional-market", methods=["GET","POST"])
+def regional_board():
+    from game.regional_market import panel
+    try:
+        with db.transaction():
+            player=_get_user_house()
+            if not player:abort(403)
+            return jsonify(panel(player,request.form))
+    except (ValueError,TypeError) as exc:
+        return jsonify(error=str(exc)),400
+
+
 @map_routes.post("/api/trade/offers/<key>")
 def trade_response(key):
     decision = request.form.get("decision")
@@ -167,9 +179,9 @@ def trade_response(key):
         abort(400)
     try:
         if decision=="suggest":
-            from game.requests import pending
+            from game.envoys import pending_trade
             with db.transaction():
-                return jsonify(messages=[pending(key,request.form,db.campaign.find_one()["turn"])])
+                return jsonify(messages=[pending_trade(key,request.form,db.campaign.find_one()["turn"])])
         message = answer_trade_offer(key, decision in ("accept","preview","suggest"), request.form,
                                      preview=decision=="preview", cancel=decision=="cancel")
         return jsonify(message if isinstance(message,dict) else dict(messages=[message]))
@@ -1265,7 +1277,7 @@ def reset_population_prosperity():
     return render_template("reset_population_prosperity.html")
 
 
-@map_routes.route("/admin/commands/tick", methods=["POST"])
+@map_routes.route("/admin/commands/tick", methods=["GET", "POST"])
 def tick_house_commands():
     results = run_house_command_tick()
     flash(
@@ -1954,11 +1966,6 @@ def province_reset_richness(province_id):
 
 @map_routes.route("/admin/provinces/assign-temperature", methods=["GET", "POST"])
 def assign_province_temperatures():
-    if request.method == "GET":
-        return render_template("admin_confirm.html", heading="Assign Province Temperatures",
-            button="Replace temperatures",
-            warning="Replaces the base and current temperature of every province with a value "
-                    "based only on its north-south position. There is no undo, so save first.")
     map_doc = db.map_data.find_one({"name": "map"}) or {}
     vertices = {v.get("id"): v for v in map_doc.get("vertices", []) if isinstance(v, dict) and v.get("id")}
     edges = {e.get("id"): e for e in map_doc.get("edges", []) if isinstance(e, dict) and e.get("id")}
@@ -1980,8 +1987,7 @@ def assign_province_temperatures():
             upsert=True,
         )
         updates += 1
-    flash(f"Assigned temperatures to {updates} provinces.")
-    return redirect(url_for("map_routes.tick_manager"))
+    return jsonify({"updated": updates})
 
 
 @map_routes.route("/buildings")
@@ -2020,11 +2026,6 @@ def units_list():
 
 @map_routes.route("/admin/provinces/assign-richness", methods=["GET", "POST"])
 def assign_province_richness():
-    if request.method == "GET":
-        return render_template("admin_confirm.html", heading="Assign Province Richness",
-            button="Reroll richness",
-            warning="Rerolls the resource richness of every province at random. "
-                    "There is no undo, so save first.")
     map_doc = db.map_data.find_one({"name": "map"}) or {}
     provinces = [p for p in map_doc.get("provinces", []) if isinstance(p, dict)]
     defaults = load_schema_defaults()
@@ -2063,11 +2064,10 @@ def assign_province_richness():
             upsert=True,
         )
         updates += 1
-    flash(f"Rerolled richness in {updates} provinces.")
-    return redirect(url_for("map_routes.tick_manager"))
+    return jsonify({"updated": updates})
 
 
-@map_routes.route("/admin/provinces/tick-resources", methods=["POST"])
+@map_routes.route("/admin/provinces/tick-resources", methods=["GET", "POST"])
 def tick_province_resources():
     outcome = run_resource_tick()
     flash(
@@ -2076,14 +2076,14 @@ def tick_province_resources():
     return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
 
-@map_routes.route("/admin/provinces/tick-trade", methods=["POST"])
+@map_routes.route("/admin/provinces/tick-trade", methods=["GET", "POST"])
 def tick_trade_routes():
     result = run_trade_tick_sync(PLAYER_ID)
     flash(result.get("message"))
     return redirect(request.referrer or url_for("map_routes.map_viewer"))
 
 
-@map_routes.route("/admin/provinces/tick-migration", methods=["POST"])
+@map_routes.route("/admin/provinces/tick-migration", methods=["GET", "POST"])
 def tick_migration_routes():
     outcome = run_migration_tick()
     if outcome.get("routes"):
@@ -2263,23 +2263,6 @@ def map_data():
     edge_ids = {e["id"] for e in edges}
     provinces = clean_provinces(payload.get("provinces", []), edge_ids)
 
-    # The editor only sends geometry. Keep the coast, river, crossing and biome
-    # details of every shape it kept, but not of a new shape reusing a freed ID.
-    saved = db.map_data.find_one({"name": "map"}) or {}
-
-    def keep_details(kind, rows, parts):
-        known = {row["id"]: row for row in saved.get(kind, [])}
-        kept = [(known.get(row["id"], {}), row) for row in rows]
-        return [{**old, **row} if set(old.get(parts, ())) & set(row[parts]) else row
-                for old, row in kept]
-
-    edges = keep_details("edges", edges, "vertexIds")
-    provinces = keep_details("provinces", provinces, "edgeIds")
-    drawn = {e["id"]: set(e["vertexIds"]) for e in edges}
-    before = {e["id"]: e["vertexIds"] for e in saved.get("edges", [])}
-    blocked = [eid for eid in saved.get("blocked_edges", ())
-               if drawn.get(eid, set()) & set(before.get(eid, ()))]
-
     db.map_data.update_one(
         {"name": "map"},
         {
@@ -2287,7 +2270,6 @@ def map_data():
             "vertices": vertices,
             "edges": edges,
             "provinces": provinces,
-            **({"blocked_edges": blocked} if "blocked_edges" in saved else {}),
             "updated_at": datetime.datetime.utcnow(),
         },
         upsert=True,

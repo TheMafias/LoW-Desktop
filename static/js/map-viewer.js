@@ -163,7 +163,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  let frameRect;
   function computeImageRect() {
+    if (frameRect) return frameRect;
     const imgRatio = state.aspect || (state.image.loaded ? state.image.object.naturalWidth / state.image.object.naturalHeight : 1);
 
     const width = Math.min(canvas.width, Math.max(1, canvas.height - 56) * imgRatio) / (ocean.size && !sound ? 1.25 : 1);
@@ -243,6 +245,8 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const province of state.provinces.values()) {
       const loop = province.loop ||= buildProvinceLoop(province.edgeIds);
       if (!loop.points.length || !loop.closed) continue;
+      const box = loop.bounds ||= polygonScreenBounds(loop.points);
+      if (worldPoint.x < box.minX || worldPoint.x > box.maxX || worldPoint.y < box.minY || worldPoint.y > box.maxY) continue;
       if (!pointInPolygon(worldPoint, loop.points)) continue;
       const area = Math.abs(polygonArea(loop.points));
       if (area > 0 && area < bestArea) {
@@ -464,7 +468,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const townLots = [[0,0],[-10,4],[10,4],[-5,9],[6,10],[-16,-2],[16,-2],
                     [-20,8],[21,8],[-9,-6],[9,-6],[0,-8]];
   // Draw the back half before the houses, then the gate and curtain wall.
-  function drawWalls(radius, level, front) {
+  function drawWalls(ctx, radius, level, front) {
     const wood = level === 1;
     const h = wood ? 4 : level === 2 ? 5 : 6;
     const base = wood ? "#a46334" : level === 2 ? "#a4a6a1" : "#ccd0cb";
@@ -531,10 +535,33 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.restore();
   }
 
+  // Housing, walls and the royal roof are identical across towns at the same tier.
+  const villages = new Map();
   function drawTown(x, y, tier, scale, royal, walls) {
+    if (!zoomTimer) {
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.scale(scale,scale);
+      paintVillage(ctx,tier,royal,walls);
+      ctx.restore();
+      return;
+    }
+    const key = [tier, +!!royal, walls].join("/");
+    let sprite = villages.get(key);
+    if (!sprite) {
+      sprite = document.createElement("canvas");
+      sprite.width = 144;
+      sprite.height = 96;
+      const brush = sprite.getContext("2d");
+      brush.translate(72,56);
+      brush.scale(2,2);
+      paintVillage(brush,tier,royal,walls);
+      villages.set(key,sprite);
+    }
+    ctx.drawImage(sprite,x-36*scale,y-28*scale,72*scale,48*scale);
+  }
+  function paintVillage(ctx,tier,royal,walls) {
     ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(scale, scale);
     ctx.lineJoin = "round";
     ctx.lineWidth = 1.15;
     ctx.strokeStyle = "#402d23";
@@ -544,7 +571,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.ellipse(1,6,Math.max(...lots.map(([x]) => Math.abs(x)))+7,7,0,0,2*Math.PI);
     ctx.fill();
     const radius = Math.max(17, ...lots.map(([x]) => Math.abs(x)+7));
-    if (walls) drawWalls(radius, walls, false);
+    if (walls) drawWalls(ctx, radius, walls, false);
     for (const [dx,dy] of lots.sort((a,b) => a[1]-b[1])) {
       const hall = !dx && !dy;
       const h = hall ? 12 : 7;
@@ -568,7 +595,7 @@ document.addEventListener("DOMContentLoaded", () => {
       ctx.stroke();
       ctx.restore();
     }
-    if (walls) drawWalls(radius, walls, true);
+    if (walls) drawWalls(ctx, radius, walls, true);
     ctx.restore();
   }
 
@@ -929,15 +956,46 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.restore();
   }
 
+  // Geography is immutable. Reject whole shapes in map coordinates before projecting vertices.
+  function visible(box, pad = 0) {
+    const r = computeImageRect(), v = state.view;
+    const x = r.offsetX + v.offset.x, y = r.offsetY + v.offset.y;
+    const w = r.width * v.scale, h = r.height * v.scale;
+    return x + box.maxX*w >= -pad && y + box.maxY*h >= -pad &&
+           x + box.minX*w <= canvas.width+pad && y + box.minY*h <= canvas.height+pad;
+  }
+  // Reuse one outlined glyph strip per town while scrolling. At rest the
+  // normal vector lettering uses its exact final font size and stroke.
+  let zoomTimer = 0;
+  function zoomLabel(province, label) {
+    if (province.lettering?.label === label) return province.lettering;
+    ctx.font = "bold 21px Georgia";
+    const width = ctx.measureText(label).width || 1;
+    const image = document.createElement("canvas");
+    image.width = Math.ceil(width)+12;
+    image.height = 36;
+    const ink = image.getContext("2d");
+    ink.font = ctx.font;
+    ink.textAlign = "center";
+    ink.textBaseline = "middle";
+    ink.lineJoin = "round";
+    ink.lineWidth = 4;
+    ink.strokeStyle = sound ? "#fff4da" : "#fff2ceaa";
+    ink.strokeText(label,image.width/2,18);
+    ink.fillStyle = "#292321";
+    ink.fillText(label,image.width/2,18);
+    return province.lettering = {label,width,image};
+  }
+
   function drawProvinces(seats) {
     metricBoxes.clear();
     const maxProsperity = Math.max(1, ...Array.from(state.details.values(), p => p.prosperity || 0));
     for (const province of state.provinces.values()) {
       const loop = province.loop ||= buildProvinceLoop(province.edgeIds);
       if (!loop.closed || !loop.points.length) continue;
-      const pts = loop.points.map((p) => worldToScreen(p));
-      const bounds = polygonScreenBounds(pts);
-      if (bounds.maxX<0 || bounds.maxY<0 || bounds.minX>canvas.width || bounds.minY>canvas.height) continue;
+      const bounds = loop.bounds ||= polygonScreenBounds(loop.points);
+      if (!visible(bounds)) continue;
+      const pts = loop.points.map(worldToScreen);
       ctx.beginPath();
       pts.forEach((p, idx) => {
         if (idx === 0) ctx.moveTo(p.x, p.y);
@@ -976,9 +1034,15 @@ document.addEventListener("DOMContentLoaded", () => {
       const labelPoint = province.labelPoint ||= polygonLabelPoint(loop.points);
       const c = worldToScreen(labelPoint);
       const label = (province.pass ? "◆ " : "") + (data.port ? "⚓ " : "") + (province.name || province.id);
-      const maxWidth = bounds.maxX - bounds.minX;
-      const maxHeight = bounds.maxY - bounds.minY;
-      const inset = Math.max(0, pointToPolygonDist(c, pts));
+      const rect = computeImageRect(), ratio = rect.height / rect.width;
+      const maxWidth = (bounds.maxX - bounds.minX) * rect.width * state.view.scale;
+      const maxHeight = (bounds.maxY - bounds.minY) * rect.height * state.view.scale;
+      if (loop.ratio !== ratio) {
+        const normalized = p => ({x:p.x, y:p.y*ratio});
+        loop.inset = Math.max(0, pointToPolygonDist(normalized(labelPoint), loop.points.map(normalized)));
+        loop.ratio = ratio;
+      }
+      const inset = loop.inset * rect.width * state.view.scale;
       if (province.biome) {
         if (province.pass && state.mode==="political") {
           ctx.save();
@@ -1017,9 +1081,14 @@ document.addEventListener("DOMContentLoaded", () => {
       const safeWidth = inset ? Math.min(maxWidth * 0.9, inset * 2 * 0.9) : maxWidth * 0.9;
       const safeHeight = inset ? Math.min(maxHeight * 0.6, inset * 1.6) : maxHeight * 0.6;
       let fontSize = clamp(safeHeight || 0, 8, 21);
-      ctx.font = "bold " + fontSize + "px Georgia";
-      fontSize = clamp(fontSize * safeWidth / (ctx.measureText(label).width || 1), 8, fontSize);
-      ctx.font = "bold " + fontSize + "px Georgia";
+      const strip = zoomTimer && state.mode !== "logistics" ? zoomLabel(province,label) : null;
+      if (strip) {
+        fontSize = clamp(21 * safeWidth / strip.width, 8, fontSize);
+      } else {
+        ctx.font = "bold " + fontSize + "px Georgia";
+        fontSize = clamp(fontSize * safeWidth / (ctx.measureText(label).width || 1), 8, fontSize);
+        ctx.font = "bold " + fontSize + "px Georgia";
+      }
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.lineJoin = "round";
@@ -1043,7 +1112,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!data.is_sea && (data.dirt_road || state.mode==="terrain" || state.mode==="political")) {
         drawLandscape(province,data,pts,townX,c.y-fontSize/2-3-12*townScale,inset);
         if (sound && (state.mode==="terrain" || state.mode==="political")) {
-          const w=Math.min(safeWidth,ctx.measureText(label).width)+14;
+          const w=Math.min(safeWidth,strip ? strip.width*fontSize/21 : ctx.measureText(label).width)+14;
           ctx.save();
           ctx.fillStyle=state.mode==="terrain"?"#ffefcaed":"#ffefd4dc";
           ctx.beginPath();
@@ -1052,10 +1121,17 @@ document.addEventListener("DOMContentLoaded", () => {
           ctx.restore();
         }
       }
-      if (sound) ctx.strokeStyle="#fff4da";
-      ctx.strokeText(label, c.x, c.y, sound ? Math.max(36,safeWidth) : 10000);
-      ctx.fillStyle = "#292321";
-      ctx.fillText(label, c.x, c.y, sound ? Math.max(36,safeWidth) : 10000);
+      const limit = sound ? Math.max(36,safeWidth) : 10000;
+      if (strip) {
+        const w = strip.image.width * Math.min(fontSize/21,limit/strip.width);
+        const h = strip.image.height * fontSize/21;
+        ctx.drawImage(strip.image,c.x-w/2,c.y-h/2,w,h);
+      } else {
+        if (sound) ctx.strokeStyle="#fff4da";
+        ctx.strokeText(label, c.x, c.y, limit);
+        ctx.fillStyle = "#292321";
+        ctx.fillText(label, c.x, c.y, limit);
+      }
       province.marchOffset = Math.min(inset * .68, 17 + Math.max(0,townScale)*27);
       if (showTown) {
         drawTown(townX, c.y-fontSize/2-3-12*townScale, data.housing_tier, townScale, data.royal_seat, data.walls);
@@ -1125,8 +1201,8 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.strokeStyle = "#473428";
     ctx.lineWidth = 1.25;
     for (const edge of state.edges.values()) {
-      const verts = edge.vertexIds.map((id) => state.vertices.get(id)).filter(Boolean);
-      if (verts.length < 2) continue;
+      const verts = edge.drawPoints ||= edge.vertexIds.map(id => state.vertices.get(id)).filter(Boolean);
+      if (verts.length < 2 || !visible(edge.drawBounds ||= polygonScreenBounds(verts), 16)) continue;
       if (sound) {
         ctx.lineWidth = edge.shore ? 1.3 : .65;
         ctx.strokeStyle = edge.shore ? "#31362a" : "#392c2599";
@@ -1518,6 +1594,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function draw() {
     resizeCanvasIfNeeded();
+    frameRect = computeImageRect();
+    try { paintMap(); } finally { frameRect = null; }
+  }
+
+  function paintMap() {
     ctx.clearRect(0,0,canvas.width,canvas.height);
     if (ocean.size) drawOcean(); else drawBackground();
     const seats = [];
@@ -1608,7 +1689,6 @@ document.addEventListener("DOMContentLoaded", () => {
       state.view.offset.x = clamp(state.view.offset.x,rect.width*(1-newScale),0);
       state.view.offset.y = clamp(state.view.offset.y,rect.height*(1-newScale),0);
     }
-    draw();
   }
 
   function panBy(dx, dy) {
@@ -1750,7 +1830,7 @@ document.addEventListener("DOMContentLoaded", () => {
     positionTooltip(pointer);
   }
 
-  function handleProvinceHover(evt) {
+  function handleProvinceHover(evt, redraw = true) {
     if (state.pan.active) return;
     pointer = evt;
     const rect = canvas.getBoundingClientRect();
@@ -1766,7 +1846,7 @@ document.addEventListener("DOMContentLoaded", () => {
       hoverProvinceId = nextId;
       tooltip.hidden = true;
       clearTimeout(hoverTimer);
-      draw();
+      if (redraw) draw();
       if (nextId) hoverTimer = setTimeout(renderHover, 270);
     }
     if (!tooltip.hidden) positionTooltip(evt);
@@ -2056,17 +2136,30 @@ document.addEventListener("DOMContentLoaded", () => {
       if (evt.button === 2) orderAt(evt);
     }
   });
+  let zoomFrame = 0, wheelPointer;
   function wheelZoom(evt) {
     evt.preventDefault();
     const rect = canvas.getBoundingClientRect();
     const pos = { x: evt.clientX - rect.left, y: evt.clientY - rect.top };
     const factor = evt.deltaY < 0 ? 1.1 : 0.9;
     zoomAt(pos, factor);
-    if (evt.target === canvas) handleProvinceHover(evt);
+    clearTimeout(zoomTimer);
+    zoomTimer = setTimeout(() => {
+      zoomTimer = 0;
+      draw();
+    }, 140);
+    wheelPointer = evt.target === canvas ? evt : null;
+    if (!zoomFrame) zoomFrame = requestAnimationFrame(() => {
+      zoomFrame = 0;
+      if (wheelPointer && !state.pan.active) handleProvinceHover(wheelPointer, false);
+      wheelPointer = null;
+      draw();
+    });
   }
   canvas.addEventListener("wheel", wheelZoom);
   bannerLayer.addEventListener("wheel", wheelZoom);
   canvas.addEventListener("mouseleave", () => {
+    wheelPointer = null;
     bannerLayer.classList.remove("panning");
     state.pan.active = false;
     if (hoverTimer) {

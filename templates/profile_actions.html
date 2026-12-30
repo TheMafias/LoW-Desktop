@@ -11,31 +11,10 @@
   {% for t in pending_bids if h.name in [t.sender,t.receiver] %}<small>Awaiting reply · {{ t.resource }} · {{ day_label(t.due) }}</small>{% endfor %}
   {% if bids %}{% with offers=bids, inline_offers=true %}{% include 'trade_deals.html' %}{% endwith %}{% endif %}
   {% if deals_here %}<details><summary>Weekly agreements · {{ deals_here|length }}</summary>
-    {% with agreements=deals_here %}{% include 'trade_agreements.html' %}{% endwith %}
+    {% for t in deals_here %}<small>{{ t.amount }} {{ t.resource }} · {{ t.sender }} → {{ t.receiver }}</small>{% endfor %}
+    {% set first=deals_here[0] %}
+    <button type="button" data-panel="trade" data-province="{{ first.origin if index[first.origin].owned else first.destination }}" data-tab="Routes">Manage routes ›</button>
   </details>{% endif %}
-  {% if h.relation!='war' %}
-  <details><summary>Request a trade</summary>
-    <form method="post" action="/api/envoys">
-      <input type="hidden" name="scope" value="selected"><input type="hidden" name="suppliers" value="{{ h.name }}">
-      <div class="inline">
-        <label>Deliver to<select name="town">{% for town in owned if town.house==player.name and not town.is_sea %}<option value="{{ town.id }}">{{ town.name }}</option>{% endfor %}</select></label>
-        <label>Resource<select name="good">{% for good in resources %}<option>{{ good }}</option>{% endfor %}</select></label>
-        <label>Per delivery<input type="number" name="amount" required min="1" value="100"></label>
-      </div>
-      <div class="inline">
-        <label>Payment<select name="mode"><option value="either">Gold or barter</option><option value="gold">Gold</option><option value="barter">Barter</option></select></label>
-        <label>Frequency<select name="weekly" data-frequency><option value="1">Weekly</option><option value="">Once</option></select></label>
-        <label>Weeks<input type="number" name="duration" min="10" max="52" value="13" required></label>
-      </div>
-      <button name="kind" value="purchase">Request terms from {{ h.name }}</button>
-    </form>
-  </details>
-  {% for r in bookings if r.suppliers==[h.name] %}
-    <form class="inline" action="/api/envoys" method="post"><input type="hidden" name="key" value="{{ r._id }}">
-      <small>Requested {{ r.remaining }} {{ r.good }} · {{ index[r.town].name }}</small><button name="kind" value="withdraw">Close request</button>
-    </form>
-  {% endfor %}
-  {% endif %}
   {% include 'commerce_policy.html' %}
   <details><summary>Aid and trade restrictions</summary>{% include 'envoys.html' %}</details>
 {% elif house_tab=='Military' %}

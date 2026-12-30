@@ -226,6 +226,14 @@ class Campaigns:
                     with staged(snapshot) as saved:
                         db.connection.backup(saved.connection)
                 migrate()
+            # Retire unfilled supplier requests from older saves. Signed deals
+            # and shipments already in transit have their own records.
+            with db.transaction():
+                for row in db.purchases.find():
+                    db.purchases.delete_one({"_id":row["_id"]})
+                for offer in db.trade_offers.find():
+                    if offer.get("request_id"):
+                        db.trade_offers.delete_one({"_id":offer["_id"]})
             if "gold_since" not in info:
                 db.campaign.update_one({"_id": "info"}, {"gold_since": info["turn"]})
             if info.get("scenario") == "marches" and "weather_seed" not in info:

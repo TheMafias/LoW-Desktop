@@ -312,9 +312,38 @@ def envoy_tab(kind):
     return "Economy" if kind in ("aid","pressure","order") else "Military"
 
 
+def pending_trade(key,form,turn):
+    offer=db.trade_offers.find_one({"_id":key})
+    if not offer or offer.get("aid") or offer.get("amends") or not form.get("custom") or offer.get("awaiting") or turn>=offer["expires"]:
+        raise ValueError("This offer is unavailable.")
+    if not any(law.house(n).get("owner_id")==PLAYER_ID for n in deals.participants(offer)):
+        raise ValueError("This offer belongs to another house.")
+    if not 1<=int(form.get("send_amount",offer["amount"]))<=offer["amount"]:
+        raise ValueError("Check the proposed quantity.")
+    db.trade_offers.update_one({"_id":key},{"awaiting":list(form.items(multi=True)),"due":turn+law.REPLY,
+                                        "expires":max(offer["expires"],turn+2*law.REPLY)})
+    return "Terms sent. Expect an answer next week."
+
+
+def review_trade_replies(turn):
+    from werkzeug.datastructures import MultiDict
+    events=[]
+    for offer in db.trade_offers.find():
+        if not offer.get("awaiting") or offer["due"]>turn:
+            continue
+        try:
+            result=deals.respond(offer["_id"],True,MultiDict(offer["awaiting"]),at=turn)
+            partner=offer["receiver"] if offer.get("request") else offer["sender"]
+            message=result if isinstance(result,str) else "New counteroffer from "+partner
+        except ValueError as exc:
+            message=str(exc)
+        events.append(("news",message,None,"trade"))
+        db.trade_offers.update_one({"_id":offer["_id"]},{"awaiting":None})
+    return events
+
+
 def review(turn):
-    from game.requests import review as purchases
-    events=purchases(turn)
+    events=review_trade_replies(turn)
     review_marriages()
     visible=True
     def notify(msg,tab=None):
@@ -387,7 +416,6 @@ def review(turn):
 
 
 def action(player,form,turn):
-    from game import requests
     a=player["name"]
     b=form.get("target")
     k=form.get("kind")
@@ -402,12 +430,8 @@ def action(player,form,turn):
         return law.handover(a,pid,b,turn)
     if k=="conquer":
         return law.conquer(a,pid,turn)
-    if k=="purchase":
-        return requests.create(player,form,turn)
     if k=="withdraw":
-        if db.purchases.find_one({"_id":key,"buyer":a}):
-            requests.close(key)
-        elif db.subsidies.find_one({"_id":key,"actor":a}) and not db.subsidies.find_one({"_id":key}).get("reparations"):
+        if db.subsidies.find_one({"_id":key,"actor":a}) and not db.subsidies.find_one({"_id":key}).get("reparations"):
             db.subsidies.delete_one({"_id":key})
         elif db.envoys.find_one({"_id":key,"actor":a}):
             db.envoys.delete_one({"_id":key})

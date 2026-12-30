@@ -192,13 +192,14 @@ def review(turn,places,houses,needs,spare,councils,budgets,graph,sea,active,*,do
             p=places[pid];report=reports.get(pid,{})
             demand_cache[k]=forecast_need(report,g,p['stockpiles'].get(g,0),arrival,cycle,pending[pid,g],needs.get(pid,{}).get(g,0),storehouse.capacity(p))
         return max(0,demand_cache[k]-projected[pid,g])
+    costs=getattr(graph,"costs",None)
     def terminal_alloc(hub,source,g,n,eta,cycle):
         # Compare full port-to-door travel with land; an inland feeder is never free.
         result={}
         for pid in sorted(catch[hub],key=lambda p:(p!=hub,places[p]['stockpiles'].get(g,0),p)):
             if pid==source: continue
             last=dist.get((hub,pid),0); direct=ai.road(places,graph,sea,source,pid,wars,rc)
-            direct_time=travel.points(direct,places) if direct else 999
+            direct_time=travel.points(direct,places,costs=costs) if direct else 999
             if pid!=hub and eta+last>=direct_time: continue
             # For urgent deficits, do not monopolize nearer land relief with a slower sea shipment.
             if places[pid]['stockpiles'].get(g,0)<1 and direct and direct_time<eta+last: continue

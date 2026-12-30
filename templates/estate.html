@@ -1,16 +1,27 @@
 {% if focus.is_sea %}<p>Choose a land province to manage its economy.</p>
 {% else %}
-<div class="place">
+<section class="estate-sheet">
 {% if not inline_town %}<h2>{{ focus.name }}</h2>{% endif %}
 {% if focus.housing_tier>=2 %}
-<details {{ "open" if not focus.specialization }}><summary>{{ focus.specialization or "Choose a specialization" }}{% if focus.transition %} → {{ focus.transition.target }} · {{ focus.transition.left }}w{% endif %}</summary>
-<small>52 weeks to specialize. First transition has no modifier. Switching reduces all three categories by 25% until complete. A new choice restarts the timer.</small>
-<form action="{{ origin }}" method="post">{{ order("specialize") }}
+<form class="estate-choices" aria-label="Specialization" action="{{ origin }}" method="post">{{ order("specialize") }}
 {% for name,goods in [("Farmland","Food, Wood, Mounts"),("Industrial","Planks, Slabs, Metal, Tools"),("Mineral Town","Stone, Metal Ore, Precious Ore")] %}
-<button name="target" value="{{ name }}" {{ "disabled" if name==(focus.transition.target if focus.transition else focus.specialization) }}>{{ name }}</button><small>+35% {{ goods }} · −25% other categories{% if name=="Industrial" %} · +25% tax income and natural growth{% endif %}</small>
-{% endfor %}</form></details>
+{% set selected = name==(focus.transition.target if focus.transition else focus.specialization) %}
+<div aria-describedby="flow-focus-{{ loop.index }}" {% if selected %}tabindex="0"{% endif %}>
+<button name="target" value="{{ name }}" aria-describedby="flow-focus-{{ loop.index }}" {{ "disabled" if selected }}>{{ name }}</button>
+</div>
+<div class="flow-tip" role="tooltip" id="flow-focus-{{ loop.index }}" hidden>
+<strong>{{ name }}</strong>
+<p class="gain">+35% {{ goods }}</p>
+{% if name=="Industrial" %}<p class="gain">+25% tax income and natural growth</p>{% endif %}
+<p class="loss">−25% production in the other two categories</p>
+<small>Specialization takes 52 weeks. Your first choice has no transition penalty. Switching reduces production in all three categories by 25% until complete. Choosing again restarts the timer.</small>
+</div>
+{% endfor %}
+</form>
 {% endif %}
-<div class="pair" tabindex="0" aria-describedby="flow-housing">{{ icon('people') }} {{ number(focus.population) }} / {{ number(housing) }} housed</div>
+<div class="estate-housing" tabindex="0" aria-describedby="flow-housing">{{ icon('people') }} Housing
+<meter max="{{ [housing,focus.population,1]|max }}" value="{{ focus.population }}" aria-label="Housing occupied"></meter>
+<b>{{ number(focus.population) }} / {{ number(housing) }}</b></div>
 <div class="flow-tip" role="tooltip" id="flow-housing" hidden><strong>Residents and housing</strong>
 <p>{{ number(focus.population) }} people live here. Housing provides {{ number(housing) }} places. Each 10 residents above capacity cost 1 stability.</p>
 {% if housing > focus.population %}
@@ -19,12 +30,11 @@
 <p>Monthly emigration limit · {{ number(max_departures) }} resident{{ 's' if max_departures != 1 }} across all destinations (0.5% of population, rounded down).</p>
 <small>Migrants can cross the sea only along active trade routes.</small>
 <small>Last monthly change including migration · {{ delta(focus.population_change|default(0)) }}</small></div>
-<meter max="{{ [housing,focus.population,1]|max }}" value="{{ focus.population }}" aria-label="Housing occupied"></meter>
-<div class="stats estate-figures">
-<span tabindex="0" aria-describedby="flow-growth">Natural growth / month {{ delta(growth) }}</span>
+<div class="estate-figures">
+<span tabindex="0" aria-describedby="flow-growth">Growth / month {{ delta(growth) }}</span>
 <span tabindex="0" aria-describedby="flow-stability">Stability <b class="{{ 'loss' if stability < 0 }}">{{ stability }}</b></span>
 <span tabindex="0" aria-describedby="flow-prosperity">Prosperity <b>{{ '%.1f'|format(focus.prosperity) }}</b></span>
-<span tabindex="0" aria-describedby="flow-workforce">Workforce <b>{{ number(labor.available) }} for {{ number(labor.jobs) }} jobs</b></span>
+<span tabindex="0" aria-describedby="flow-workforce">Workers / jobs <b>{{ number(labor.available) }} / {{ number(labor.jobs) }}</b></span>
 </div>
 <div class="flow-tip" role="tooltip" id="flow-growth" hidden><strong>Monthly natural growth</strong>
 {% if focus.hunger_weeks %}<p>Hunger has stopped growth.</p>{% elif focus.freezing_weeks %}<p>Insufficient heating has stopped growth.</p>{% elif not housing %}<p>Build housing to allow growth.</p>{% else %}
@@ -53,11 +63,16 @@
 {% if focus.isolated %}<small class="loss">Cut off from capital · −60 stability</small>{% endif %}
 {% if focus.population > housing %}<small class="loss">Overcrowding reduces stability. Expand housing.</small>{% endif %}
 {% if labor.ratio < 1 %}<small class="loss">Only {{ number(labor.ratio*100) }}% staffed. Output is reduced.</small>{% endif %}
+<form class="estate-tax" action="{{ origin }}" method="post">{{ order('set_tax_rate') }}
+<div tabindex="0" class="estate-tax-title" aria-describedby="flow-tax">Provincial tax <span>Est. <b data-tax-base="{{ taxable }}" data-divisor="{{ divisor }}" data-carry="{{ focus.tax_carry|default(0) }}">{{ number(weekly_estimate) }}</b> gold / week</span></div>
+<div class="flow-tip" role="tooltip" id="flow-tax" hidden><strong>Weekly tax estimate</strong>
+<p>Based on current trade and population.{% if industrial > 1 %} Includes +25% Industrial tax income.{% endif %}</p>
+<small>Each extra tax point costs 2 stability before limits.</small></div>
+<div class="estate-rate">
+<label><input aria-label="Tax rate in percent" type="number" min="0" max="100" value="{{ focus.tax_rate }}" name="tax_rate" required> %</label>
+<input class="tax-slider" type="range" min="0" max="100" step="1" value="{{ focus.tax_rate }}" aria-label="Tax rate slider">
+<button>Queue tax</button>
 </div>
-<h2>Provincial tax <em>Weekly estimate</em></h2>
-<form action="{{ origin }}" method="post">{{ order('set_tax_rate') }}
-<div class="inline"><label>Rate (%)<input type="number" min="0" max="100" value="{{ focus.tax_rate }}" name="tax_rate" required></label><button>Queue tax</button></div>
-<input class="tax-slider" type="range" min="0" max="100" step="1" value="{{ focus.tax_rate }}" aria-label="Tax rate in percent">
-<p>About <b data-tax-base="{{ taxable }}" data-divisor="{{ divisor }}" data-carry="{{ focus.tax_carry|default(0) }}">{{ number(weekly_estimate) }}</b> gold at current trade and population.{% if industrial > 1 %} Includes +25% Industrial tax income.{% endif %} Each extra tax point costs 2 stability before limits.</p>
 </form>
+</section>
 {% endif %}

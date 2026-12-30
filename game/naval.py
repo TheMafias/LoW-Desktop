@@ -59,17 +59,22 @@ def yard(place):
                 limit=level*RULES["capacity_per_tier"],used=sum(place.get("fleet",{}).values())+len(orders))
 
 
-def passage(coast,origin,target):
-    if origin==target or origin not in coast or target not in coast:
-        return []
-    start,end=coast[origin],coast[target]
+def sea_paths(coast,origin):
+    if origin not in coast:return {}
+    start=coast[origin]
     blocks={}
     if any(f["blockade"] for f in coast.state["fleets"]):
         owner=db.province_details.find_one({"id":origin})["house"]
         escort=sum(f["count"] for f in coast.state["fleets"] if f["position"]==origin)
         blocks=waters.guards(coast.state,owner,escort)
-    route=waters.paths(coast.nodes,start,blocks).get(end)
-    return [origin]+route+[target] if route and start not in blocks else []
+    return {} if start in blocks else waters.paths(coast.nodes,start,blocks)
+
+
+def passage(coast,origin,target):
+    if origin==target or origin not in coast or target not in coast:
+        return []
+    route=sea_paths(coast,origin).get(coast[target])
+    return [origin]+route+[target] if route else []
 
 
 # The original key stays valid for existing fleets, construction and voyages.

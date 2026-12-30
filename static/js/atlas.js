@@ -160,7 +160,7 @@ document.addEventListener("DOMContentLoaded", () => {
       lastTip = tip;
       return;
     }
-    if (atlas.classList.contains("closed")) return;
+    if (atlas.classList.contains("closed") && !row.closest("#town-window")) return;
     const body = (row.closest(".province-fixed") || $(".panel-body")).getBoundingClientRect();
     if (box.bottom <= body.top || box.top >= body.bottom) return;
     tip.hidden = false;
@@ -230,12 +230,17 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   function collapse(value) {
     atlas.classList.toggle("closed", value);
-    $("#reopen").hidden = !value || $("#panel").dataset.name === "map";
-    $("#panel").inert = value;
-    if (value && edited) {
-      resetEditing();
-      refresh();
+    const panel = $("#panel"), toggle = $("#panel-toggle");
+    toggle.hidden = panel.dataset.name === "map" && !panel.dataset.home;
+    toggle.title = value ? "Show panel" : "Hide panel";
+    toggle.setAttribute("aria-label", toggle.title);
+    toggle.setAttribute("aria-expanded", String(!value));
+    // Settlement windows share the panel DOM but stay usable over the map.
+    panel.inert = value && !panel.hasAttribute("data-inline-town");
+    for (const child of panel.children) {
+      if (child.id !== "town-window") child.inert = value;
     }
+    if (value) showFlow(null);
   }
 
   function selectFacility(name) {
@@ -275,7 +280,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const page = form.closest(".house-pages > section");
     if (page?.hidden) form.closest("dialog").querySelector('[aria-controls="'+page.id+'"]')?.click();
     if (form.closest("#panel")) {
-      if ($("#panel").inert) collapse(false);
+      if (!form.closest("#town-window")) collapse(false);
       const section = form.closest("[data-section]");
       if (section?.hidden) selectSection(section.dataset.section);
     }
@@ -1032,10 +1037,10 @@ document.addEventListener("DOMContentLoaded", () => {
           for (const button of live.querySelectorAll('#stocks [data-panel="province"]')) button.dataset.province = home;
         }
       } else live.replaceChildren(fragment.content);
-      if ($("#panel").dataset.name === "map") collapse(true);
-      else if (panel) collapse(false);
-      else $("#panel").inert = atlas.classList.contains("closed");
       setupPanel(!panel || panel === current.name ? current.current : null, panel ? 1 : page);
+      const sameWindow = current.inlineTown !== undefined && current.pid === $("#panel").dataset.pid &&
+        (panel === "province" || $("#panel").hasAttribute("data-inline-town"));
+      collapse($("#panel").dataset.name === "map" || ((!panel || sameWindow) && atlas.classList.contains("closed")));
       if (current.facility && $("#panel").dataset.name === "military") selectFacility(current.facility);
       if(selectedVessel)markVessel(selectedVessel);
     }
@@ -1121,9 +1126,6 @@ document.addEventListener("DOMContentLoaded", () => {
         if (postponed && !pendingOrders.size && !held) window.refreshRealm();
       }
     }
-  }
-  function closePanel() {
-    collapse(true);
   }
   function markVessel(id){
     selectedVessel=id;
@@ -1247,7 +1249,6 @@ document.addEventListener("DOMContentLoaded", () => {
         summary.textContent = "For peace, " + actor + " must " + terms[policy.value] + ".";
       }
     }
-    if (e.target.matches("[data-frequency]")) e.target.form.elements.duration.disabled = !e.target.value;
     if (e.target.id === "court-select") openPanel($("#panel").dataset.name, undefined, undefined, e.target.value);
     if (e.target.id === "choose") switchSettlement(e.target.value);
   });
@@ -1398,8 +1399,11 @@ document.addEventListener("DOMContentLoaded", () => {
       paginate(list, Number(list.dataset.page) + Number(button.dataset.step));
       button.closest(".pager").scrollIntoView({block:"nearest"});
     } else if (button === gameMenu) toggleMenu(menu.hidden);
-    else if (button.id === "reopen") collapse(false);
-    else if (button.hasAttribute("data-close")) closePanel();
+    else if (button.id === "panel-toggle") {
+      const pane = $("#panel");
+      if (pane.dataset.name === "map") openPanel("province",pane.dataset.home);
+      else collapse(!atlas.classList.contains("closed"));
+    }
     else if (button.hasAttribute("data-inline-town")) {
       const active = button.getAttribute("aria-pressed")==="true";
       openPanel(active ? "province" : button.dataset.panel, button.dataset.province,null,null,null,null,!active);
@@ -1418,7 +1422,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (lastTip) { showFlow(null); return; }
     if (!menu.hidden) toggleMenu(false);
     else if ($("#town-window")) openPanel("province",$("#panel").dataset.pid);
-    else if (!$("#panel").inert) closePanel();
+    else if (!atlas.classList.contains("closed")) collapse(true);
     else location.assign("/");
   });
 
@@ -1554,6 +1558,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   setupPanel();
+  collapse(atlas.classList.contains("closed"));
   sync();
   if ($("#flashed")) announce($("#flashed").textContent);
 });

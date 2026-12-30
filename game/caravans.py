@@ -224,7 +224,7 @@ def freight_plan(market=None, *, commit=False, logistics=None, departures=None, 
     if logistics is not None:
         logistics.freight_to.clear()
         for shipment in trips:
-            logistics.freight_to[shipment["destination"]].append(dict(shipment, weeks_left=travel.eta(shipment,places)))
+            logistics.freight_to[shipment["destination"]].append(dict(shipment, weeks_left=travel.eta(shipment,places,costs=graph.costs)))
     assigned = naval.busy(trips)
     coast = naval.coastline() if any(t.get("ships") for t in trips) else None
     from game import customs

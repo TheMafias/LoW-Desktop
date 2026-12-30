@@ -712,7 +712,6 @@ def realm_context(world, provinces):
                 petitions=[r for r in db.envoys.find() if r["actor"] in names or r["recipient"] in names],
                 regulations=list(db.restrictions.find()),passages=list(db.passages.find()),
                 assistance=[s for s in db.subsidies.find() if s["actor"] in names or s["recipient"] in names],
-                bookings=[r for r in db.purchases.find() if r["buyer"] in names],
                 pending_bids=[r for r in db.trade_offers.find() if r.get("awaiting") and participants(r)&names],
                 promises=[r for r in db.promises.find({"status":"pending"}) if {r["actor"],r["recipient"]}&names],
                 directives=[r for r in db.directives.find() if {r["issuer"],r["warden"],r["subject"]}&names],
@@ -1082,6 +1081,7 @@ def realm_context(world, provinces):
         data["merchants"] = merchants
         for deal in data["agreements"]:
             actor = next(iter(participants(deal) & names))
+            deal["weeks_left"] = max(0,(trade_terms.expiry(deal)-turn)//WEEK)
             deal["penalty"] = trade_terms.next_penalty(deal,actor,turn)["impact"]
         data["trade_reserves"] = {p["id"]:dict(name=p["name"],stock=p["stockpiles"],net=p["net"])
                                   for p in settlements if p["owned"]}

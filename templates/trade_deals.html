@@ -31,7 +31,7 @@
 </div>
 <div class="trade-local">
 <div class="treaty-party"><div><strong>House {{ home.house }}</strong>
-{% if editable %}<select aria-label="Your town" name="town">{% for p in owned if p.house==home.house and not p.is_sea and (not t.request_id or p.id==home.id) %}<option value="{{ p.id }}" {{ 'selected' if p.id==chosen.id }}>{{ p.name }}</option>{% endfor %}</select>{% else %}<small>{{ home.name }}</small>{% endif %}</div>{{ crest(merchants[home.house]) }}</div>
+{% if editable %}<select aria-label="Your town" name="town">{% for p in owned if p.house==home.house and not p.is_sea %}<option value="{{ p.id }}" {{ 'selected' if p.id==chosen.id }}>{{ p.name }}</option>{% endfor %}</select>{% else %}<small>{{ home.name }}</small>{% endif %}</div>{{ crest(merchants[home.house]) }}</div>
 <div class="treaty-stock">
 <h2>Local reserves <em>Stock · weekly</em></h2>
 {% for g in resources %}<div class="treaty-good" data-stock-good="{{ g }}">{{ icon(g) }}<span>{{ g }}</span><b>{{ number(chosen.stockpiles.get(g,0)) }}</b><i>{{ '%+d'|format(chosen.net.get(g,0)) }}</i></div>{% endfor %}
@@ -72,7 +72,7 @@
 <label>Transport assignment<select name="merchant_fleet"><option value="">Standard trade</option>{% for f in merchant_fleets if f.owner==home.house and not f.voyage %}<option value="{{ f._id }}">{{ f.name }} · {{ index[f.home].name }} · {{ f.capacity }} cargo (per voyage)</option>{% endfor %}</select></label>
 <small>Choosing a fleet uses its home port and the full quantities per voyage, without weekly accumulation.</small>
 {% endif %}
-{% if editable and t.weekly %}<label>Weeks<input type="number" name="duration" {{ "readonly" if t.request_id }} step="1" min="10" max="52" required value="{{ counter.duration or t.duration or 10 }}"></label>{% endif %}
+{% if editable and t.weekly %}<label>Weeks<input type="number" name="duration" step="1" min="10" max="52" required value="{{ counter.duration or t.duration or 10 }}"></label>{% endif %}
 <button name="decision" value="decline" formnovalidate>{{ 'Keep current terms' if t.amends else 'Decline renewal' if t.renewal else 'Decline' }}</button></div>
 {% if editable and t.weekly %}<small>10–52 weeks · Ending early costs 15 opinion.</small>{% endif %}
 </div>
