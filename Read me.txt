@@ -1,7 +1,7 @@
 Lords of War for Windows x64
 
 Extract the entire ZIP to a folder you can write to.
-Double-click Play Lords of War.cmd. Keep the files together.
+Double-click Lords of War.exe. Keep the files together. Hold Shift while launching for compatibility mode.
 Python is bundled. The standard window uses Microsoft Edge WebView2 Runtime.
 If the window fails to open, try Play in compatibility mode.cmd. This uses Microsoft Edge
 in a dedicated app window with the same local campaigns.
