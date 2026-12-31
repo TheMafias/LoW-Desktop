@@ -1,5 +1,6 @@
 {% for r in petitions %}<div class="item">
 <strong>{{ r.kind|title }} · {{ r.actor }} → {{ r.recipient }}</strong>
+{% if conflict_summary is defined and r.kind in ('assist','call','intervention') %}{% set g=conflict_summary(r.recipient if r.kind=='intervention' else r.actor,r.third) %}{% if g %}<small>{{ g.scale }} &middot; {{ g.actor }} demands that {{ g.enemy }} agree to &ldquo;{{ g.label }}&rdquo;</small>{% endif %}{% endif %}
 {% if r.kind=="sponsorship" %}<strong>{{ r.actor }} asks you to offer {{ r.amount }} Gold to {{ r.guest }}. Payment is due only if {{ r.guest }} joins against {{ r.third }}.</strong>{% endif %}
 {% if r.kind=="intervention" %}<strong>{{ r.actor }} will join {{ r.recipient }} against {{ r.third }} if {{ r.recipient }} provides the following terms.</strong>{% endif %}
 <small>{{ r.third or '' }} {{ r.pact or '' }} {{ r.objective or '' }} {{ r.restriction or '' }}

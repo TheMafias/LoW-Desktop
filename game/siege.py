@@ -138,7 +138,10 @@ def review(armies):
     controlled = {name for name,h in houses.items() if h.get("owner_id") == PLAYER_ID}
     events = []
     plans = {s["_id"]:s for s in db.strategies.snapshot()} if turn % (8 * WEEK) == 0 else {}
-    for p in db.province_details.find():
+    from copy import deepcopy
+    for p in db.province_details.snapshot():
+        if p.get("occupation") or p.get("siege"):
+            p = deepcopy(p)
         pid, owner = p["id"], p.get("house")
         if not owner or p.get("is_sea"):
             continue

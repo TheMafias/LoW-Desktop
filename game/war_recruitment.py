@@ -34,7 +34,7 @@ def recruit(a, war, houses, plans, power, realm, needs, turn):
     ranked = []
     for b in sorted(known.intersection(houses).difference(own,foes)):
         gain = needs.scores.get(b,0)
-        if gain <= 0 or db.envoys.find_one({"recipient":b}):
+        if gain <= 0 or db.envoys.read(recipient=b):
             continue
         pact = envoys.binding(a,b,c)=="marriage"
         ally = get_house_relation(a,b)=="ally"
@@ -46,9 +46,13 @@ def recruit(a, war, houses, plans, power, realm, needs, turn):
         discontent = 0
         if houses[b].get("overlord_id") in rulers:
             discontent = max(0,50-houses[b].get("warden_allegiance",50))
-        gap = 0 if pact else max(0,-envoys.willingness(guest,a,c,
-                    power[a]/max(1,power[c]),len(list(conflicts.participants(b)))))
-        score = priority(gain,urgency,direct.get(b,{}).get("opinion",0),grudge,
+        gap = 0 if pact else -envoys.willingness(guest,a,c,
+                    power[a]/max(1,power[c]),len(list(conflicts.participants(b))))
+        from game.war_aims import interest
+        stake=interest(b,a,c,guest,bound=pact)
+        if not pact:
+            gap=max(0,gap-stake)
+        score = min(0,stake)*.55 + priority(gain,urgency,direct.get(b,{}).get("opinion",0),grudge,
                          plans[a].get("traits",{}),gap,ally=ally,pact=pact,
                          introduced=b not in direct,discontent=discontent)
         if score >= 8:

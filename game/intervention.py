@@ -117,7 +117,9 @@ def review(turn,houses,plans,power):
             left,right = conflicts.sides(x,y,treaty(x,y))
             for own,foes in ((left,right),(right,left)):
                 b,c = own[0],foes[0]
+                from game.war_aims import interest
                 score,why = motive(plan,own,foes,power)
+                score+=interest(name,b,c,plan)
                 if score>=-14 and conflicts.can_invite(name,b,c,turn):
                     choices.append((score,b,c,why,own+foes))
         if not choices:

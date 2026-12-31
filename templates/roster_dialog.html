@@ -2,14 +2,14 @@
 <form method="post" action="{{ url_for('map_routes.province_queue_command',province_id=town.id) }}" data-roster>
 {{ order('organize') }}
 <input type="hidden" name="army_id" value="{{ group.id if group else '' }}">
-<div class="pair"><strong id="muster-title">{{ 'Manage army' if group else 'Form army' }} · {{ town.name }}</strong>
+<div class="pair"><strong id="muster-title">{{ 'Manage army' if group else 'Form army' }} · <span data-town-name>{{ town.name }}</span></strong>
 <button type="button" data-dismiss aria-label="Close">×</button></div>
 <label>Army name<input name="army_name" required maxlength="40" value="{{ group.name if group else '' }}" placeholder="{{ town.name }} Guard"></label>
 {% if group %}<label>Transfer with<select name="partner">
 <option value="" data-pool='{{ free|tojson }}'>Garrison</option>
 {% for peer in formations if peer.id!=group.id %}<option value="{{ peer.id }}" data-pool='{{ peer.force|tojson }}'>{{ peer.name }}</option>{% endfor %}
 </select></label>{% endif %}
-<p>Set how many soldiers belong to this army. The remaining soldiers stay with the selected source.</p>
+{% if group %}<p>Set how many soldiers belong to this army. The remaining soldiers stay with the selected source.</p>{% endif %}
 <div class="allocation head"><span>Troops</span><span data-source>Garrison</span><span>This army</span></div>
 {% for uid,u in units.items() %}
 {% set assigned=group.force.get(uid,0) if group else 0 %}
@@ -17,7 +17,11 @@
 <span>{{ u.name }}</span><b></b>
 <div><button type="button" data-step="-1" aria-label="Remove {{ u.name }}">−</button>
 <input name="force_{{ uid }}" type="number" min="0" value="{{ assigned }}" required aria-label="{{ u.name }}">
-<button type="button" data-step="1" aria-label="Add {{ u.name }}">+</button></div></div>{% endfor %}
+<button type="button" data-step="1" aria-label="Add {{ u.name }}">+</button></div>
+{% if not group %}
+<div class="deploy-range"><input type="range" min="0" value="0" aria-label="{{ u.name }} to deploy" data-range><button type="button" data-all aria-label="All {{ u.name }}">All</button></div>
+{% endif %}</div>{% endfor %}
+{% if not group %}<small data-staying></small>{% endif %}
 <div class="pair"><b data-total></b><button class="primary" type="submit">{{ 'Save changes' if group else 'Form army' }}</button></div>
 <small class="loss" role="alert"></small>
 </form></dialog>

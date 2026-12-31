@@ -190,35 +190,88 @@
 .build-overview>div+div {border-left:1px solid var(--line);padding-left:15px}
 #panel .build-overview small {color:#b2c6ce;font-size:13px}
 .build-overview strong {font:19px/1.4 Georgia,serif}
-.build-columns {display:grid;grid-template-columns:1fr 1fr;min-height:0;flex:1;border-top:1px solid var(--line)}
+/* Construction follows the Trade workspace's compact, ruled rows. */
+#panel[data-name=build] .build-overview {padding:7px 14px;gap:10px}
+#panel[data-name=build] .build-overview .crest {width:32px;height:38px;font-size:18px}
+#panel[data-name=build] .build-overview small {font-size:12px;margin:0}
+#panel[data-name=build] .build-overview strong {font:600 15px/1.35 "Segoe UI",sans-serif}
+.build-columns {display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr) clamp(125px,39%,210px);min-height:0;flex:1;border-top:1px solid var(--line);font:13px/1.4 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;--gutter:14px}
 .build-columns>section {min-width:0;min-height:0;display:flex;flex-direction:column}
-.new-column {border-left:1px solid var(--line)}
-#panel .build-columns h2 {margin:0;padding:12px 14px;font:19px Georgia;letter-spacing:0;text-transform:none;justify-content:center;border-bottom:1px solid var(--line);background:#0e202b}
-.build-categories {display:grid;grid-template-columns:1.1fr .85fr 1.15fr .95fr .8fr;border-bottom:1px solid var(--line)}
-#panel .build-categories button {font-size:13px;padding:10px 0;color:#bfd0d7;border:0;border-bottom:2px solid transparent;background:none}
+.new-column {border-left:1px solid #40525c}
+#panel .work-title,#panel .work-line {display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:26px}
+#panel .work-title {padding:9px var(--gutter);flex:none}
+#panel .work-title strong {font:bold 17px Georgia;color:var(--gold)}
+#panel .work-title small,#panel .build-list small {margin:0;font:12px/1.35 "Segoe UI",sans-serif}
+#panel .work-title small {color:var(--muted)}
+.build-categories {display:flex;flex:none;border-block:1px solid #394954}
+#panel .build-categories button {flex:1 0 auto;padding:8px 3px;font:600 12px "Segoe UI",sans-serif;color:#bacad4;border:0;border-radius:0;background:none}
 #panel .build-categories button:hover {background:#ffffff08}
-#panel .build-categories button[aria-pressed=true] {color:var(--gold);border-bottom-color:var(--gold);background:#d8ae6410}
-.build-list {overflow-y:auto;scrollbar-width:thin;scrollbar-color:#647173 transparent;padding:4px 10px 12px;overscroll-behavior:contain}
-#panel .build-list details.building>summary {padding:11px 0;gap:4px}
-#panel .build-list details.building>summary span {flex:1}
-#panel .build-list details.building>summary em {display:block;font:13px/1.4 "Segoe UI",sans-serif;margin-top:5px;color:#b6cbd3}
-#panel .build-list details.building>summary .work-state {color:var(--gold)}
-#panel .build-list details.building:hover {border-color:#938264}
-#panel .build-empty {text-align:center;padding:15px;color:var(--muted)}
-@container (max-width:560px) {
-  .build-overview {gap:5px;padding:9px}
-  .build-overview>div+div {padding-left:6px}
-  .build-overview strong {font-size:16px}
-  .build-categories {grid-template-columns:repeat(6,1fr)}
-  #panel .build-categories button {grid-column:span 2;padding:5px 0}
-  #panel .build-categories button:nth-child(n+4) {grid-column:span 3}
-  .build-list {padding-inline:5px}
+#panel .build-categories button[aria-pressed=true] {color:var(--gold);background:#223641;box-shadow:inset 0 -2px var(--gold)}
+.build-list {overflow-y:auto;scrollbar-width:thin;scrollbar-color:#647173 transparent;overscroll-behavior:contain;padding-bottom:12px}
+#panel .work-head,#panel .work-row {
+ display:grid;grid-template-columns:minmax(0,1fr) 48px 74px 19px;align-items:center;text-align:right;
+ gap:2px 6px;font:13px/1.35 "Segoe UI",sans-serif;color:#efece3;padding:5px var(--gutter);min-height:35px
 }
-@container (max-width:460px) {
-  .build-columns {display:block;flex:none}
-  .build-overview {grid-template-columns:1fr 1fr}
-  .new-column {border-left:none}
+#panel .work-head {font-size:12px;color:#afc3cd;flex:none}
+#panel .work-head span:first-child {text-align:left}
+#panel .work-head span:nth-child(3) {text-align:center}
+#panel .work-name {display:flex;align-items:center;gap:7px;text-align:left;overflow-wrap:anywhere}
+#panel .work-name {cursor:help}
+#panel .build-columns .ico {width:16px;height:16px;color:var(--gold);flex:none;margin:0}
+#panel .work-status,#panel .work-max {text-align:center;color:var(--gold);font-size:12px;font-weight:600}
+#panel .build-columns .loss {color:#f49682}
+#panel .work-max {color:#99b0bc;font-weight:400}
+#panel .work-state {grid-column:1 / -1;text-align:left;padding-left:23px;color:#aac0cc;font-size:12px}
+#panel .work-output {color:#c6dce3;line-height:1.45;margin:3px 0 7px}
+#panel .work-line {color:#abc1cc;font-size:12px}
+#panel .work-line b {text-align:right;font-weight:500;color:#f2e9d8}
+#panel .work-row,#panel .queue-item {border-top:1px solid #2b404c}
+#panel .work-row:is(:hover,:focus-within) {background:#192f3d}
+#panel .new-column .work-row {grid-template-columns:minmax(0,1fr) 34px 68px}
+#panel .build-columns .build-list {padding-bottom:0}
+#panel .build-columns form {margin:0;padding:0;border:none;background:none;display:block}
+#panel .build-columns button:not([data-show]) {margin:0;width:auto;font:600 12px "Segoe UI";min-height:26px;padding:4px 7px;border-radius:4px}
+#panel .work-row form button:not(.work-remove) {width:100%;background:#264850;border:1px solid #49737a;color:#f6d698}
+#panel .work-row form button:not(.work-remove):hover {background:#355d62;border-color:var(--gold)}
+#panel .work-row button.work-remove {padding:0;width:100%;border:none;background:transparent;color:#a2b2ba;font-size:17px}
+#panel .work-row button.work-remove:hover {background:#562e31;color:#ffb2a0}
+#panel .work-row button.work-shipyard {grid-column:1/-1;justify-self:start}
+#panel .work-tip>strong {display:block;color:var(--gold);font:bold 16px Georgia}
+#panel .work-tip .work-line {border-top:1px solid #283e4c}
+#panel .work-forecast {margin-top:6px;color:#bbcdd6}
+#panel .work-tip {text-align:left;font:13px/1.35 "Segoe UI",sans-serif}
+#panel .work-tip>strong span {float:right;font:600 12px "Segoe UI",sans-serif}
+#panel .work-forecast h4 {border-top:1px solid #38505f;padding-top:7px;margin:7px 0 3px}
+#panel .work-forecast .upgrade-line {padding:2px 0}
+#panel .work-forecast small {display:block;margin-top:7px;color:#a7bbc6}
+#panel .work-queue {border-top:1px solid #40525c}
+.new-column {grid-column:2;grid-row:1 / 3}
+#panel .queue-item {padding:5px var(--gutter) 9px}
+#panel .queue-item b {font-weight:600;font-size:13px;text-align:left}
+#panel .queue-item>form,#panel .queue-item label {display:flex;align-items:center;gap:8px;margin:0;min-width:0}
+#panel .queue-item>form {margin-top:6px}
+#panel .queue-item label {flex:1;color:#abc1cc;font-size:12px}
+#panel .queue-item select {min-width:0;margin:0;flex:1;padding:4px;font-size:12px}
+#panel .build-empty {margin:0;padding:12px var(--gutter);color:var(--muted);font-size:13px}
+#panel .upkeep-alert {flex:none;padding:6px 14px;font-size:13px;cursor:help}
+@container (max-width:640px) {
+ .build-columns {--gutter:8px}
+ .build-categories {flex-wrap:wrap}
+ #panel .build-categories button {flex-basis:30%;padding:5px 2px}
+ #panel .work-head,#panel .upgrade-column .work-row {column-gap:4px;grid-template-columns:minmax(0,1fr) 46px 65px 16px;font-size:12px}
+ #panel .work-title strong {font-size:15px}
+ #panel .work-name {gap:4px}
+ #panel .work-title {gap:3px}
+ #panel .work-queue .work-title small {font-size:11px}
 }
+@container (max-width:520px) {
+ .build-columns {grid-template-columns:1fr;grid-template-rows:240px 330px 200px;flex:none}
+ .build-overview {grid-template-columns:1fr 1fr}
+ .new-column {grid-area:auto;border-left:none;border-top:1px solid #40525c}
+ .work-queue {grid-row:3}
+}
+
+
 
 /* Shared command windows */
 #atlas #war-window {
@@ -275,7 +328,7 @@
 .store-row meter.low::-webkit-meter-optimum-value {background:#ff9e88}
 #atlas #war-window .war-front {display:block}
 #war-window .conflict>summary {display:flex;align-items:center;padding:10px 0}
-#war-window .conflict>summary:after {content:"›"}
+#war-window .conflict>summary:after {content:"â€º"}
 #war-window .conflict[open]>summary:after {transform:rotate(90deg)}
 #war-window .conflict:not([data-war-tab=reports]) .front-reports,
 #war-window .conflict:not([data-war-tab=overview]) .war-overview,
@@ -290,7 +343,7 @@
 
 #army-overview .force-choice {flex-wrap:nowrap;gap:8px}
 #army-overview .force-choice>span {min-width:0;overflow-wrap:anywhere}
-#army-overview .force-choice:before {content:"›";color:var(--gold);font:19px Georgia}
+#army-overview .force-choice:before {content:"â€º";color:var(--gold);font:19px Georgia}
 #army-overview .force-choice[aria-expanded=true]:before {transform:rotate(90deg)}
 #army-overview [data-stores] {margin:0 0 5px;padding:7px 12px 9px;border-top:0;border-radius:0 0 5px 5px}
 #army-overview [data-stores] small {font-size:12px;margin:0}
@@ -336,3 +389,48 @@
  #panel .estate-figures span:nth-child(3) {border:0}
  #panel .estate-rate {grid-template-columns:76px 1fr 84px;gap:8px}
 }
+
+
+/* Military overview */
+#army-overview :is(.army-summary,.army-columns header,.march-row>div,.aid-line){display:flex;align-items:center;justify-content:space-between;gap:6px}
+#army-overview .army-summary{background:#172f3d;color:#b3c8d2;font-size:12px;padding:9px 12px;flex-wrap:wrap;border-bottom:1px solid #38505d}
+#army-overview .army-summary b{margin-left:4px;color:#ffedcc;font-size:14px}
+#army-overview .army-columns{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,1fr);font:14px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+#army-overview .army-columns>div+div{border-left:1px solid #39515d}
+#army-overview :is(.army-columns header,.station-row,.march-row,.aid-line){padding:10px 12px;border-bottom:1px solid #304853}
+#army-overview .army-columns header{font:bold 18px Georgia;color:var(--gold)}
+#army-overview .army-columns header small{margin:0}
+#army-overview .station-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(0,32%) auto;gap:9px}
+#army-overview .station-row.current{background:#213d4a;box-shadow:inset 3px 0 var(--gold)}
+#army-overview .army-columns button{font:600 12px "Segoe UI";margin:0;padding:6px 8px;width:auto;min-width:0}
+#army-overview .army-columns :is(.station-name,.army-title){background:none;border:0;padding:0;text-align:left;color:var(--ivory);font-size:14px;overflow-wrap:anywhere}
+#army-overview .army-columns .army-title{font:bold 16px Georgia;color:#f4dfbc}
+#army-overview .army-columns :is(.station-name,.army-title):hover{color:var(--gold)}
+#army-overview .army-summary .ico,#army-overview .army-bill .ico{width:16px;height:16px;color:var(--gold);margin:0;vertical-align:middle}
+#army-overview .army-bill{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 8px;font-size:12px;color:#f5e2c5}
+#army-overview .army-columns :is([data-muster-pool],.march-row [data-army]){background:#1e3742;border:1px solid #506b77;border-radius:4px;color:#ffda94}
+#army-overview .army-columns :is([data-muster-pool],.march-row [data-army]):hover{background:#345564}
+#army-overview .army-bill span{background:none;padding:0;font-size:12px;display:flex;align-items:center;gap:3px}
+#army-overview .army-empty{text-align:center;padding:38px 6px}
+#army-overview .march-row>div{margin-top:6px;font-size:13px}
+#army-overview .army-route,#army-overview .aid-line{color:var(--gold)}
+#army-overview .march-row progress{display:block;width:100%;height:7px;accent-color:#74b69d;margin:6px 0}
+#army-overview .army-columns .store-row{grid-template-columns:1fr auto;gap:2px 8px}
+#army-overview .army-columns .store-row>span{grid-column:1/-1}
+#army-overview .army-columns .command-actions{flex-wrap:wrap}
+#popups .allocation .deploy-range{grid-column:1/-1;display:flex;gap:12px;align-items:center}
+#popups .deploy-range input{flex:1;accent-color:var(--gold);cursor:pointer}
+#popups .deploy-range button{width:auto;padding:5px 12px}
+@container (max-width:560px){
+ #army-overview .army-columns{grid-template-columns:1fr}
+ #army-overview .army-columns>div+div{border:0}
+}
+
+#army-overview .army-columns header .wage-heading{margin-right:88px}
+
+#popups dialog.muster:has([data-staying]){width:min(480px,var(--window-width));padding:14px 20px}
+#popups .muster:has([data-staying]) form{gap:8px}
+#popups .muster:has([data-staying]) .allocation{gap:7px;grid-template-columns:minmax(0,1fr) 22% 135px}
+#popups .muster:has([data-staying]) .allocation :is(button,input){min-height:30px}
+#popups .muster:has([data-staying]) [role=alert]:empty{display:none}
+#popups .muster:has([data-staying]) .pair .primary{background:#28535a;border-color:#638e90}

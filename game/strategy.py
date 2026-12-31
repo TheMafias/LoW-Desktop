@@ -40,12 +40,18 @@ def remember(house, other, event, impact, turn, weeks=52, inherited=False, place
             remember(witness, other, f"{event} · {title} of House {house}", -loss,
                      turn, min(weeks, 104), place=place)
     key = owner["id"]
-    past = (db.recollections.read(_id=key) or {}).get("events", [])
-    entry = dict(other=other, event=event, impact=impact, turn=turn, weeks=weeks,
-                 persistent=persistent,inherited=inherited, ruler=owner.get("ruler_id"), place=place)
-    # Repeated deliveries refresh goodwill without swamping old grievances.
-    history = [entry] + [m for m in past if (m["other"],m["event"],m["place"]) != (other,event,place)]
-    db.recollections.update_one({"_id":key},{"events":[m for i,m in enumerate(history) if i<64 or m.get("persistent")]},upsert=True)
+    with db.transaction():
+        previous = db.recollections.read(_id=key)
+        past = (previous or {}).get("events", [])
+        entry = dict(other=other, event=event, impact=impact, turn=turn, weeks=weeks,
+                     persistent=persistent,inherited=inherited, ruler=owner.get("ruler_id"), place=place)
+        # Repeated deliveries refresh goodwill without swamping old grievances.
+        history = [entry] + [m for m in past if (m["other"],m["event"],m["place"]) != (other,event,place)]
+        changes = {"events":[m for i,m in enumerate(history) if i<64 or m.get("persistent")]}
+        if previous is not None:
+            db.recollections.update_loaded(previous, changes)
+        else:
+            db.recollections.update_one({"_id":key}, changes, upsert=True)
 
 
 def ruler_backlash(target, actor, severity, turn, *, removal=False):
@@ -89,11 +95,11 @@ def feelings(h, traits, turn, towns, *, persist=True, memories=None):
         memories = [dict(m) for m in (db.recollections.read(_id=h["id"]) or {}).get("events", [])]
     result = []
     owned = {p["id"] for p in towns}
-    for m in memories:
-        old = m["ruler"] != h.get("ruler_id")
-        legacy = {"Seized territory":.8,"Broke alliance":.5,"Answered the banners":.3,
+    legacy = {"Seized territory":.8,"Broke alliance":.5,"Answered the banners":.3,
                   "Delivered emergency food":.3,"Delivered emergency supplies":.3,"Supported rebellion":.5,"Traded supplies":.1,
                   "Refused grain relief":.1,"Declared war":.5,"Murdered parent":1}
+    for m in memories:
+        old = m["ruler"] != h.get("ruler_id")
         carry = legacy.get(m["event"],.6 if m["inherited"] else 0)
         if m.get("persistent"):
             result.append(dict(m,value=m["impact"]))

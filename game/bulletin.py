@@ -70,7 +70,7 @@ def diplomatic_report(kind, message, house, tab):
     return kind, message, dict(province=None, house_name=house, house_tab=tab), "diplomacy"
 
 
-def publish(entries, turn=None, category="realm"):
+def publish(entries, turn=None, category="realm", *, defer=None):
     if not entries:
         return
     if turn is None:
@@ -81,7 +81,10 @@ def publish(entries, turn=None, category="realm"):
         fields = target if topic=="diplomacy" and isinstance(target,dict) else dict(province=target)
         events.append(dict(id=secrets.token_hex(12), read=False, date=day_label(turn),
                            kind=kind, message=text, category=topic, **fields))
-    save_events(events + history["events"])
+    if defer is not None:
+        defer.extend(events)
+    else:
+        save_events(events + history["events"])
     return [event["id"] for event in events]
 
 def reconcile(issues,turn):

@@ -67,7 +67,7 @@ document.addEventListener("DOMContentLoaded", () => {
     for(const el of options) el.setAttribute("aria-expanded",String(el.dataset.force===chosenForce));
     for(const el of view.querySelectorAll("[data-stores]")) el.hidden=el.dataset.stores!==chosenForce;
     for(const el of view.querySelectorAll("[data-army-tab]")) el.setAttribute("aria-pressed",String(el.dataset.armyTab===armyTab));
-    for(const el of view.querySelectorAll("[data-army-page]")) el.hidden=el.dataset.armyPage!==armyTab;
+    for(const el of view.querySelectorAll("[data-army-page]")) el.hidden=el.dataset.armyPage!==(armyTab==="aid"?"aid":"overview");
   }
   function toggleWars(){
     wars.hidden=!wars.hidden;
@@ -79,7 +79,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const key=++warRequest;
     const content=wars.querySelector(".war-content");
     try {
-      const response=await fetch("/api/realm?panel=diplomacy",{headers});
+      const response=await fetch("/api/realm?panel=diplomacy",{headers:panelHeaders()});
       if(!response.ok)throw Error("Could not refresh wars.");
       const template=document.createElement("template");
       template.innerHTML=await response.text();
@@ -142,12 +142,12 @@ document.addEventListener("DOMContentLoaded", () => {
           if (!response.ok) throw Error();
           const html = await response.text();
           if (!tip.isConnected) return;
-          tip.innerHTML = html;
+          (tip.querySelector(".work-forecast") || tip).innerHTML = html;
           delete tip.dataset.preview;
           if (lastTip === tip) showFlow(row);
         }).catch(() => {
           delete tip.dataset.loading;
-          tip.textContent = "Forecast unavailable. Reopen Build to refresh.";
+          (tip.querySelector(".work-forecast") || tip).textContent = "Forecast unavailable. Reopen Build to refresh.";
         });
     }
     const box = row.getBoundingClientRect();
@@ -260,8 +260,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const panel = $("#panel");
     const sections = [...panel.querySelectorAll("[data-section]")];
     if (!sections.length) return;
+    if (panel.dataset.name === "build") {
+      // Open a category with something to build on the first visit.
+      if (!name) name = sections.find(s => s.querySelector(".building"))?.dataset.section;
+      const list = panel.querySelector(".new-column .build-list");
+      if (list) list.scrollTop = 0;
+    }
     if (!sections.some(s => s.dataset.section === name)) name = sections[0].dataset.section;
     panel.dataset.current = name;
+    if (name === "Merchant Fleets") {
+      const grid = panel.querySelector(".mf-grid");
+      if (grid && fleetSelection.has(grid.dataset.harbor)) selectMerchant(grid, fleetSelection.get(grid.dataset.harbor));
+    }
     if (panel.dataset.name === "diplomacy") {
       panel.querySelector(".panel-head h1").textContent = name === "Houses" ? "Choose a house" : name;
     }
@@ -272,6 +282,19 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     $(".panel-body").scrollTop = 0;
   }
+
+  const fleetSelection = new Map();
+  function selectMerchant(grid, id) {
+    const choices = [...grid.querySelectorAll("[data-pick-fleet]")];
+    if (!choices.some(b => b.dataset.pickFleet === id)) return;
+    fleetSelection.set(grid.dataset.harbor, id);
+    for (const b of choices) b.setAttribute("aria-pressed", String(b.dataset.pickFleet === id));
+    for (const part of grid.querySelectorAll("[data-for-fleet]")) part.hidden = part.dataset.forFleet !== id;
+  }
+  document.addEventListener("click", e => {
+    const choice = e.target.closest("[data-pick-fleet]");
+    if (choice) selectMerchant(choice.closest(".mf-grid"), choice.dataset.pickFleet);
+  });
 
   document.addEventListener("low:reveal-order", e => {
     const form = e.target;
@@ -327,7 +350,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (part.dataset.section === "Wars") continue;
         const button = document.createElement("button");
         button.dataset.show = part.dataset.section;
-        button.textContent = part.dataset.section + (Number(part.dataset.count) ? " (" + part.dataset.count + ")" : "");
+        button.textContent = (part.dataset.section==="Organize" ? "Overview" : part.dataset.section) + (Number(part.dataset.count) ? " (" + part.dataset.count + ")" : "");
         tabs.append(button);
       }
       controls.append(tabs);
@@ -351,18 +374,29 @@ document.addEventListener("DOMContentLoaded", () => {
       input.max = available;
       row.hidden = !available;
       const n = input.valueAsNumber || 0;
+      const slider=row.querySelector("[data-range]");
+      if(slider){
+        slider.max=available;
+        slider.value=n;
+        row.querySelector("[data-all]").disabled=n===available;
+      }
       total += n;
       left += available-n;
       row.querySelector("b").textContent = available-n;
       row.querySelector("[data-step='-1']").disabled = n<=0;
       row.querySelector("[data-step='1']").disabled = n>=available;
     }
+    const staying=form.querySelector("[data-staying]");
+    if(staying) staying.textContent=left.toLocaleString()+" remain in garrison";
     form.querySelector("[data-total]").textContent = total.toLocaleString()+(returning?" returning home":" soldiers");
     form.querySelector("[type=submit]").disabled = !total || (!!peer?.value && left<1);
     form.querySelector("[role=alert]").textContent = peer?.value && left<1 ? "Keep at least one unit in the other army." : "";
   }
   document.addEventListener("input",e=>{
     const form = e.target.closest("[data-roster]");
+    if(form && e.target.hasAttribute("data-range")){
+      e.target.closest("[data-uid]").querySelector("input[type=number]").value=e.target.value;
+    }
     if (form) updateRoster(form,e.target.name==="partner");
   });
 
@@ -370,11 +404,27 @@ document.addEventListener("DOMContentLoaded", () => {
     return JSON.parse($("#trade-towns").textContent).find(t => t.id === id);
   }
 
+  function seaPlan() {
+    const home=$("#choose").value, target=$("#export-route").elements.trade_to_id.value;
+    return JSON.parse($("#sea-plans").textContent).find(p=>
+      (p.a===home && p.b===target) || (p.a===target && p.b===home));
+  }
+
   function pairRoutes() {
     const home = $("#choose").value;
     const target = $("#export-route").elements.trade_to_id.value;
-    return JSON.parse($("#trade-lanes").textContent).filter(r =>
+    const lanes=JSON.parse($("#trade-lanes").textContent).filter(r =>
       (r.source === home && r.target === target) || (r.source === target && r.target === home));
+    const plan=seaPlan();
+    if(plan){
+      for(const [source,dest,goods] of [[plan.a,plan.b,plan.out],[plan.b,plan.a,plan.back]]){
+        for(const [good,amount] of Object.entries(goods)){
+          lanes.push({source,target:dest,good,amount,mode:"sea",paired:true,
+                      id:source===home ? "leg:"+good : null});
+        }
+      }
+    }
+    return lanes;
   }
 
   function chooseShipment(route, good) {
@@ -384,10 +434,13 @@ document.addEventListener("DOMContentLoaded", () => {
                  transport:route.mode,amount:route.amount});
       return;
     }
+    if(route && !route.paired) fields.fleet_id.value="";
+    if(!route && !good)delete fields.fleet_id.form.dataset.fleetPair;
     fields.route_id.value = route?.id || "";
     fields.resource.value = route?.good || good || fields.resource.options[0].value;
     if (route) fields.transport.value = route.mode;
-    fields.command_type.value = route || (!good && pairRoutes().some(r=>!r.fleet)) ? "trade_save" : "trade_send";
+    fields.command_type.value = route || (fields.transport.value==="sea" && seaPlan()) ||
+      (!good && pairRoutes().some(r=>!r.fleet)) ? "trade_save" : "trade_send";
     fields.amount.value = route?.amount ?? (good ? 2 : "");
     resetEditing();
     exportPreview();
@@ -396,6 +449,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function selectPairRoute(mode) {
     const fields = $("#export-route").elements;
     const home = $("#choose").value;
+    if(!mode && seaPlan()) mode="sea";
     const existing = pairRoutes().find(r => r.id && !r.fleet && r.source === home && (!mode || mode === r.mode));
     fields.transport.value = mode || existing?.mode || "land";
     chooseShipment(existing);
@@ -426,14 +480,6 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       return;
     }
-    let weekly = 0, cargo = 0;
-    for (const row of document.querySelectorAll(".trade-extras [data-partner]")) {
-      row.hidden = row.dataset.partner !== town.id;
-      if (!row.hidden && row.hasAttribute("data-weekly")) weekly++;
-      if (!row.hidden && row.hasAttribute("data-cargo")) cargo++;
-    }
-    $("#pair-count").textContent = weekly + (weekly===1 ? " route" : " routes");
-    $("#pair-cargo").textContent = cargo + " in transit";
     if (!town.sea_weeks) f.transport.value = "land";
     else if (!town.weeks) f.transport.value = "sea";
     const sea = f.transport.value === "sea";
@@ -443,6 +489,10 @@ document.addEventListener("DOMContentLoaded", () => {
       button.title = button.disabled ? (water ? "Requires two connected ports" : "No land route") : "";
       button.setAttribute("aria-pressed",String(water === sea));
     }
+    const domestic=sea && town.house===form.dataset.house;
+    const plan=domestic ? seaPlan() : null;
+    f.schedule_ids.disabled=!domestic;
+    f.schedule_ids.value=plan?.ids.join(",")||"";
     const routes = pairRoutes().filter(r => r.mode === f.transport.value);
     const editing = routes.find(r=>r.id && r.id===f.route_id.value && !r.fleet && r.source===home);
     if (!editing) f.route_id.value = "";
@@ -453,7 +503,7 @@ document.addEventListener("DOMContentLoaded", () => {
       choice.dataset.list = listKey;
       choice.replaceChildren();
       const group = document.createElement("optgroup");
-      group.label = "Existing weekly routes";
+      group.label = domestic ? "On this route" : "Existing weekly routes";
       for (const r of routes.filter(r=>r.id && !r.fleet)) {
         const incoming = r.source !== home;
         const option = new Option((incoming ? "← " : "→ ") + r.good + " · " + r.amount + " / trip", "route:"+r.id);
@@ -462,12 +512,33 @@ document.addEventListener("DOMContentLoaded", () => {
       if (group.children.length) choice.append(group);
       const goods = document.createElement("optgroup");
       goods.label = "New shipment";
-      for (const o of f.resource.options) goods.append(new Option(o.value, "new:"+o.value));
+      for (const o of f.resource.options) {
+        goods.append(new Option(o.value, "new:"+o.value));
+      }
       choice.append(goods);
     }
     choice.value = editing ? "route:"+editing.id : "new:"+key;
+    $("#sea-fleet").hidden = !sea;
+    f.fleet_id.disabled = !sea;
+    if (!sea) f.fleet_id.value = "";
+    for(const o of f.fleet_id.options){
+      if(!o.value)continue;
+      o.disabled=o.hidden=!domestic && (o.dataset.home!==home || o.dataset.away==="1");
+    }
+    const selectionKey=JSON.stringify([town.id,sea]);
+    if(form.dataset.fleetPair!==selectionKey){
+      form.dataset.fleetPair=selectionKey;
+      f.fleet_id.value=plan?.fleets.length===1 ? plan.fleets[0] : "";
+      if(f.fleet_id.selectedIndex<0)f.fleet_id.selectedIndex=0;
+    }
+    const fleet = sea && f.fleet_id.value ? f.fleet_id.selectedOptions[0] : null;
+    if (fleet) f.command_type.value = "trade_save";
+    f.command_type.options[1].textContent = fleet || domestic ? "Per voyage" : "Weekly";
     const once = f.command_type.value === "trade_send";
     f.command_type.options[0].disabled = !!editing;
+    const shared=domestic && !once;
+    f.fleet_id.options[0].textContent=shared ? "Unassigned" : "Unassigned ships";
+    form.querySelector('[value="remove_goods"]').hidden=!editing?.paired;
     $("#route-target").textContent = town.name;
     $("#swap-towns").disabled = ![...$("#choose").options].some(o => o.value===town.id && o.hasAttribute("data-owned"));
     $("#trade-title").textContent = editing ? sea ? "Edit sea route" : "Edit caravan" : "New shipment";
@@ -478,30 +549,40 @@ document.addEventListener("DOMContentLoaded", () => {
     const rate = Number(form.dataset.capacity);
     const cost = key==="Mounts" ? 0 : Math.ceil(qty/rate);
     const holds = JSON.parse(form.dataset.holds);
-    const capacity = holds.reduce((n,v)=>n+v,0);
-    const max = Math.floor(Math.min(stored,sea ? capacity : key==="Mounts" ? Infinity : mounts*rate));
+    const capacity = fleet ? Number(fleet.dataset.hold) : holds.reduce((n,v)=>n+v,0);
+    const other=routes.filter(r=>r.paired && r.source===home && r.good!==key).reduce((n,r)=>n+r.amount,0);
+    const inbound=routes.filter(r=>r.paired && r.source!==home).reduce((n,r)=>n+r.amount,0);
+    const used=shared ? other+qty : qty;
+    const available=shared ? fleet ? capacity-other : stored : capacity;
+    const max = Math.floor(Math.min(stored,sea ? available : key==="Mounts" ? Infinity : mounts*rate));
     $("#max-load").disabled = max<=0;
     $("#max-load").dataset.limit = max;
     const weeks = sea ? town.sea_weeks : town.weeks;
-    const active = !once && town.active?.[f.transport.value];
+    const active = !shared && !fleet && !once && town.active?.[f.transport.value];
     const arrival = active ? active.arrival : weeks;
     const back = active ? active.home : weeks + (sea ? weeks : town.back);
     const duration = $("#route-duration");
     duration.textContent = (arrival ? "Arrival "+arrival+"w" : "Arrived") + (once ? "" : " / Home "+back+"w");
     duration.title = active ? "Home port or town: "+active.base+". Changes apply on the next round trip." : "Weeks from departure";
-    $("#cost-label").textContent = sea ? "Cargo needed / free" : "Mounts per trip";
+    $("#cost-label").textContent = fleet ? "Cargo / fleet capacity" : sea ? "Cargo needed / free" : "Mounts per trip";
     $("#route-cost").textContent = sea ? qty.toLocaleString()+" / "+capacity.toLocaleString() : cost.toLocaleString();
     const room = Math.max(0,Math.min(town.space,(town.limits[key]??Infinity)-(town.stock[key]||0)));
     $("#shipment-label").textContent = editing ? "Current shipment" : "Room for "+key;
     $("#route-current").textContent = editing ? editing.amount+" "+key+" / trip" : Math.floor(room).toLocaleString();
-    const shortage = stored<qty || (sea ? capacity<qty : mounts<cost);
-    const oversized = sea && qty>Number(form.dataset.total);
+    if(shared){
+      $("#cost-label").textContent="This direction / capacity";
+      $("#route-cost").textContent=used.toLocaleString()+" / "+(fleet ? capacity.toLocaleString() : "Unassigned");
+    }
+    const shortage = stored<qty || (!shared && (sea ? capacity<qty : mounts<cost));
+    const oversized = shared ? fleet && Math.max(used,inbound)>capacity : sea && qty>(fleet ? capacity : Number(form.dataset.total));
     submit.disabled = !f.amount.validity.valid || (once && shortage) || oversized;
-    submit.textContent = editing ? sea ? "Save sea route" : "Save caravan" : once ? "Send now" : "Start weekly route";
+    submit.textContent = shared ? "Save sea route" : fleet ? "Assign to fleet" : editing ? sea ? "Save sea route" : "Save caravan" : once ? "Send now" : "Start weekly route";
     const note = $("#export-balance");
     note.classList.toggle("loss", !active || oversized || !f.amount.validity.valid);
     note.textContent = !f.amount.value ? "" : !f.amount.validity.valid ? "Enter a positive whole amount." :
-      oversized ? "Insufficient ship capacity." : active ? "Changes apply after returning to "+active.base+"." : shortage ? "Short of goods or transport."+(once?"":" Route will wait.") :
+      oversized && shared ? "Each direction must fit the fleet. Opposite load: "+inbound+"." :
+      shared && !fleet ? "Route will wait for a merchant fleet." :
+      oversized ? (fleet ? "Shipment exceeds fleet capacity." : "Insufficient ship capacity.") : active ? "Changes apply after returning to "+active.base+"." : shortage ? "Short of goods or transport."+(once?"":" Route will wait.") :
       qty>room ? "Excess may be lost on arrival." : editing?.blocked || "";
     note.hidden = !note.textContent;
     const mode = sea ? "Sea Route" : "Caravans";
@@ -551,12 +632,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const current = $("#export-route").elements;
     const from = $("#choose").value, to = current.trade_to_id.value;
     const transport = current.transport.value;
+    const paired=transport==="sea" && seaPlan();
     const good = current.resource.value, amount = current.amount.value, kind = current.command_type.value;
     resetEditing();
     await openPanel("trade", to, null, null, "Trade");
     if ($("#choose")?.value !== to || !$("#export-route")) return;
     const fields = $("#export-route").elements;
     fields.trade_to_id.value = from;
+    if(paired){
+      selectPairRoute("sea");
+      return;
+    }
     fields.resource.value = good;
     fields.transport.value = transport;
     fields.amount.value = amount;
@@ -625,7 +711,10 @@ document.addEventListener("DOMContentLoaded", () => {
       chooseShipment(pairRoutes().find(r=>r.id && "route:"+r.id===value),value.slice(4));
       return;
     }
-    if (e.target.closest("#export-route")) exportPreview();
+    if (e.target.closest("#export-route")) {
+      if(e.target.name==="command_type" && e.target.value==="trade_send") e.target.form.elements.fleet_id.value="";
+      exportPreview();
+    }
   });
   const decree = $("#decree");
   decree.addEventListener("cancel", e => e.preventDefault());
@@ -954,18 +1043,56 @@ document.addEventListener("DOMContentLoaded", () => {
     }}));
   }
 
-  async function refresh(panel, province, court, army, inline) {
-    const current = $("#panel").dataset;
-    const partner = !panel && $("#export-route")?.elements.trade_to_id.value;
+  function panelQuery(current, panel, province, court, army, inline) {
     const params = new URLSearchParams({panel:panel || current.name, province:province ?? current.pid});
     if (inline || (current.inlineTown!==undefined && (!panel || panel===current.name))) params.set("inline","1");
     if (params.get("panel") === "army") params.set("army", army || current.army);
     if (court || (!panel && current.court)) params.set("court", court || current.court);
+    return params.toString();
+  }
+
+  // Warm just the destination under a resting pointer. The server rejects
+  // stale revisions, so a hover never requests a full map or a week preview.
+  let warming, warmTimer;
+  document.addEventListener("pointerover", event => {
+    if (event.pointerType !== "mouse") return;
+    const button = event.target.closest("button[data-panel]");
+    if (!button || button.contains(event.relatedTarget)) return;
+    clearTimeout(warmTimer);
+    const {panel, province, court, tab} = button.dataset;
+    if (panel === "army" || tab === "Wars" || button.hasAttribute("data-inline-town")) return;
+    warmTimer = setTimeout(() => {
+      if (!button.matches(":hover") || loading || warming || navigating || edited || held || pendingOrders.size) return;
+      const revision = live.dataset.revision;
+      const key = panelQuery($("#panel").dataset, panel, province, court);
+      if (!revision || panels.has(key)) return;
+      const id = requestId;
+      const job = fetch("/api/realm?" + key, {
+        headers:{...panelHeaders(), "X-Panel-Prefetch":"1"}, priority:"low"
+      }).then(async response => {
+        if (!response.ok || response.headers.get("X-Realm-Revision") !== revision ||
+            response.headers.has("X-Week-Preview")) return null;
+        const html = await response.text();
+        if (id === requestId && revision === live.dataset.revision && !pendingOrders.size) {
+          const template = document.createElement("template");
+          template.innerHTML = html;
+          const next = template.content.querySelector("#panel");
+          if (next) rememberPanel(key, next);
+        }
+        return {response, html};
+      }).catch(() => null).finally(() => { warming = null; });
+      warming = {key, revision, job};
+    }, 65);
+  });
+
+  async function refresh(panel, province, court, army, inline) {
+    const current = $("#panel").dataset;
+    const partner = !panel && $("#export-route")?.elements.trade_to_id.value;
+    const key = panelQuery(current, panel, province, court, army, inline);
     const id = ++requestId;
 
     const page = Number($("#panel [data-page]")?.dataset.page || 1);
 
-    const key = params.toString();
     const fragment = document.createElement("template");
     const cached = panel && !pendingOrders.size && panels.get(key);
     let panelOnly = !!cached;
@@ -976,15 +1103,16 @@ document.addEventListener("DOMContentLoaded", () => {
       // Allow one expensive render at a time. Only the newest destination
       // still waiting when it completes gets to start another render.
       if (loading) {
-        // Coalesce rapid clicks during a pending render. The timer runs
-        // alongside the server work, never on a first click or cache hit.
-        await Promise.all([loading.catch(() => {}), new Promise(resolve => setTimeout(resolve, 70))]);
+        // Discard superseded destinations as soon as the active render finishes.
+        await loading.catch(() => {});
       }
       if (id !== requestId) return false;
       const revision = live.dataset.revision;
-      const job = fetch("/api/realm?" + key, {
+      const loadPanel = () => fetch("/api/realm?" + key, {
         headers:panel ? panelHeaders() : {...headers, "X-Panel-Lazy":"1"}
       }).then(async response => ({response, html:await response.text()}));
+      const job = panel && !pendingOrders.size && warming?.key === key && warming.revision === revision
+        ? warming.job.then(result => result || loadPanel()) : loadPanel();
       loading = job;
       let result;
       try { result = await job; }
@@ -1011,8 +1139,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const openRoutes = new Set([...document.querySelectorAll("#panel [data-route-pair][open]")]
       .map(item => item.dataset.routePair));
     const expanded = [...document.querySelectorAll("#panel details")].map(item => item.open);
-    const openBuildings = new Set([...document.querySelectorAll("#town-window .building[open]")]
-      .map(item => item.dataset.building || "walls"));
     const listScroll = [...document.querySelectorAll(".build-list")].map(el=>el.scrollTop);
     const recruitScroll = [...document.querySelectorAll("#panel [data-catalog],#panel .training-list")].map(el=>el.scrollTop);
     const liveScroll=$(".panel-body").scrollTop;
@@ -1050,8 +1176,7 @@ document.addEventListener("DOMContentLoaded", () => {
           item.open = openRoutes.has(item.dataset.routePair);
           return;
         }
-        item.open = item.matches("#town-window .building")
-          ? openBuildings.has(item.dataset.building || "walls") : !!expanded[i];
+        item.open = !!expanded[i];
       });
       $(".panel-body").scrollTop = liveScroll;
       document.querySelectorAll("#panel [data-catalog],#panel .training-list").forEach((el,i)=>el.scrollTop=recruitScroll[i] || 0);
@@ -1336,16 +1461,29 @@ document.addEventListener("DOMContentLoaded", () => {
       const form = dialog.querySelector("form");
       form.reset();
       form.querySelector("[role=alert]").textContent = "";
+      if(button.dataset.musterPool){
+        const available=JSON.parse(button.dataset.musterPool);
+        form.action=button.dataset.musterUrl;
+        form.querySelector("[data-town-name]").textContent=button.dataset.townName;
+        form.elements.army_name.value=(button.dataset.townName+" Guard").slice(0,40);
+        for(const row of form.querySelectorAll("[data-uid]"))row.dataset.free=available[row.dataset.uid] || 0;
+      }
       updateRoster(form,true);
       showPopup(dialog);
     } else if (button.hasAttribute("data-dismiss")) {
       button.closest("dialog").close();
+    } else if (button.hasAttribute("data-all") && button.closest("[data-roster]")) {
+      const field=button.closest("[data-uid]").querySelector("input[type=number]");
+      field.value=field.max;
+      field.dispatchEvent(new Event("input",{bubbles:true}));
     } else if (button.dataset.step) {
       const field = button.parentElement.querySelector("input");
       if (Number(button.dataset.step)>0) field.stepUp(); else field.stepDown();
       field.dispatchEvent(new Event("input",{bubbles:true}));
     } else if (button.dataset.pairFrom) {
-      openPair(button.dataset.pairFrom, button.dataset.pairTo);
+      openPair(button.dataset.pairFrom,button.dataset.pairTo).then(form=>{
+        if(form && button.hasAttribute("data-schedule"))selectPairRoute("sea");
+      });
     } else if (button.dataset.houseTown) {
       openHouseTab(button.dataset.houseTown,button.dataset.houseTab || "Politics").then(opened=>{
         if (!opened) return;
@@ -1437,6 +1575,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!form.closest("#panel,#war-window,#popups")) return;
     const popup = form.closest("#popups dialog");
     e.preventDefault();
+    if(e.submitter?.value==="remove_goods" && !window.confirm("Remove "+form.elements.resource.value+" in this direction?"))return;
+    if (form.dataset.demolish && !window.confirm(form.dataset.demolish)) return;
     const inWar=wars.contains(form);
     if(form.dataset.vessel)markVessel(form.dataset.vessel);
     const payload = new FormData(form, e.submitter);
@@ -1546,6 +1686,7 @@ document.addEventListener("DOMContentLoaded", () => {
           const saved = pairRoutes().find(r=>r.id && !r.fleet && r.source===$("#choose").value &&
             (payload.get("route_id") ? r.id===payload.get("route_id") : r.mode===fields.transport.value && r.good===fields.resource.value));
           if (saved && payload.get("command_type")==="trade_save") chooseShipment(saved);
+          else if(payload.get("operation")==="remove_goods")selectPairRoute("sea");
           else chooseShipment(null, payload.get("resource"));
         }
         selectSection("Trade");

@@ -257,12 +257,13 @@ def supported_weeks(deal,vendor,plan,spare,duration):
         arrivals = report.get("arrivals",{}).get(good,{})
         income = production(council,src,good)
         balance = spare[src].get(good,0)
+        interval=max(1,deal.get("interval",1))
+        seasonal=report.get("seasonal",{}).get(good,[])
         for week in range(duration):
             if week:
-                seasonal=report.get("seasonal",{}).get(good,[])
                 net=seasonal[week-1] if week<=len(seasonal) else income
                 balance += net+arrivals.get(str(week),arrivals.get(week,0))
-            if week % max(1,deal.get("interval",1)) == 0: balance -= amount
+            if week % interval == 0: balance -= amount
             if balance<0:
                 duration = week
                 break
@@ -403,12 +404,20 @@ def barter(offer,buyer,seller,needs,spare,prices,buy_plan,sell_plan,shipping,*,r
                     # Barter relies on two independent stockpiles. Allow a review
                     # cycle of headroom for changing consumption at either end.
                     horizon = MIN_TERM+REVIEW
-                    while supported_weeks(candidate,sell_plan,buy_plan,spare,horizon)<horizon:
-                        candidate["quantity"] -= 1
-                        if candidate["quantity"]<minimum:
-                            break
-                    if candidate["quantity"]<minimum:
-                        continue
+                    if supported_weeks(candidate,sell_plan,buy_plan,spare,horizon)<horizon:
+                        # Smaller return cargo never costs more stock or freight.
+                        # Find the largest feasible quantity below the midpoint.
+                        candidate["quantity"] = minimum
+                        if minimum == count or supported_weeks(candidate,sell_plan,buy_plan,spare,horizon)<horizon:
+                            continue
+                        lo,hi = minimum,count
+                        while hi-lo>1:
+                            candidate["quantity"] = mid = (lo+hi)//2
+                            if supported_weeks(candidate,sell_plan,buy_plan,spare,horizon)<horizon:
+                                hi = mid
+                            else:
+                                lo = mid
+                        candidate["quantity"] = lo
                 if not best or n>best["amount"]:
                     best = candidate
                 break

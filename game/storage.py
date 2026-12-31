@@ -161,9 +161,9 @@ class Store:
 
 
 @contextmanager
-def tick_snapshots():
+def tick_snapshots(*, records=None):
     """Share explicitly read-only records only during this tick's transaction."""
-    token = _snapshots.set({})
+    token = _snapshots.set({} if records is None else records)
     try:
         yield
     finally:
@@ -285,9 +285,18 @@ class Collection:
         _whole_goods(self.kind, row)
         key = row.setdefault("_id", secrets.token_hex(12))
         with self.store.transaction():
-            self._invalidate()
+            data = json.dumps(row, default=_encode)
             self.store.connection.execute("INSERT INTO records VALUES (?,?,?)",
-                (self.kind, key, json.dumps(row, default=_encode)))
+                (self.kind, key, data))
+            cache = _snapshots.get()
+            if cache is not None:
+                table = self.store, self.kind
+                rows = cache.get(table)
+                self._invalidate()
+                if rows is not None:
+                    # New SQLite rowids follow all existing rows. Keep old views stable.
+                    value = json.loads(data, object_hook=_decode) if '"$datetime"' in data else json.loads(data)
+                    cache[table] = rows + (value,)
         return key
 
     def update_one(self, where, changes, upsert=False):
@@ -339,14 +348,16 @@ class Collection:
                     batch.append((json.dumps(updated, default=_encode), self.kind, key))
             if not batch:
                 return
+            cache = _snapshots.get()
+            previous = cache.get((self.store, self.kind)) if cache is not None else None
             self._invalidate()
             self.store.connection.executemany("UPDATE records SET data=? WHERE kind=? AND key=?", batch)
-            cache = _snapshots.get()
-            if cache is not None and loaded is None:
+            # A supplied batch may only cover part of the table.
+            if previous is not None:
                 if not take_ownership:
                     for data, _, key in batch:
                         changes[key] = json.loads(data, object_hook=_decode) if '"$datetime"' in data else json.loads(data)
-                cache[self.store, self.kind] = tuple(changes.get(r["_id"], r) for r in rows)
+                cache[self.store, self.kind] = tuple(changes.get(r["_id"], r) for r in previous)
 
     def update_many(self, where, changes):
         with self.store.transaction():
@@ -356,9 +367,16 @@ class Collection:
         with self.store.transaction():
             row = self.find_one(where)
             if row:
-                self._invalidate()
                 self.store.connection.execute("DELETE FROM records WHERE kind=? AND key=?",
                                               (self.kind, row["_id"]))
+                cache = _snapshots.get()
+                if cache is not None:
+                    table = self.store, self.kind
+                    rows = cache.get(table)
+                    self._invalidate()
+                    if rows is not None:
+                        key = row["_id"]
+                        cache[table] = tuple(r for r in rows if r["_id"] != key)
 
 
 # A concurrent map read can use a private copy of the last committed week.

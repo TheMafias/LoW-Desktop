@@ -59,8 +59,9 @@ def create_app(data_dir):
             abort(403)
 
         if request.endpoint!="static":
-            image = snapshot if request.path=="/api/realm" and request.method=="GET" else None
-            if image is not None:
+            preview = snapshot if request.path=="/api/realm" and request.method=="GET" else None
+            if preview is not None:
+                image, g.preview_panels = preview
                 copy=Store()
                 copy.open(":memory:")
                 g.store_token=current_store.set(copy)
@@ -70,7 +71,8 @@ def create_app(data_dir):
                 gate.acquire()
                 g.owns_gate=True
                 if request.path=="/api/clock/week" and games.active and hasattr(db.connection,"serialize"):
-                    snapshot=db.connection.serialize()
+                    from routes.panel_cache import preview_source
+                    snapshot = db.connection.serialize(), preview_source()
         view = request.headers.get("X-Clock-View")
         if view and view != app.extensions.get("clock_view"):
             abort(409)
@@ -83,6 +85,15 @@ def create_app(data_dir):
 
     @app.after_request
     def offline_only(response):
+        planner = app.extensions.get("next_week")
+        if planner and g.get("owns_gate") and response.status_code == 200 and games.active:
+            if request.path in ("/map", "/api/realm"):
+                try:
+                    planner.prepare()
+                except Exception:
+                    app.logger.exception("Could not prepare a week")
+            elif request.path == "/":
+                planner.discard()
         if g.get("week_preview"):
             response.headers["X-Week-Preview"]="1"
         response.headers["Cache-Control"] = "no-store"

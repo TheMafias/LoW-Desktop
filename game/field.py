@@ -72,7 +72,9 @@ class Field:
         self.raiders=defaultdict(list)
         self.raided={}
         self.garrison_short=defaultdict(dict)
-        self.rules=list(db.restrictions.find())
+        self.rules=customs.TradeRules(db.restrictions.snapshot())
+        self._paths = {}
+        self._roads = None
         self.turn=(db.campaign.find_one() or {}).get("turn",0)+WEEK
         self.sea={pid:p.get("is_sea") for pid,p in self.places.items()}
         self.damage=Counter()
@@ -129,8 +131,19 @@ class Field:
         return self.risks[key]
 
     def route(self,owner,x,y,urgency=6):
-        return customs.path(self.places,self.graph,self.sea,x,y,owner,{},self.rules,
-            risk_for=lambda a,b:urgency*self.known_risk(a,b,owner),military=True)
+        # Supply routing uses this field's own terrain, restrictions and sight.
+        # Share only the terrain lower bounds across fields.
+        if self._roads is None:
+            from game.caravans import _network
+            topology = tuple((pid, tuple(sorted(n for n in adjacent if n in self.places)))
+                             for pid,adjacent in self.graph.items() if pid in self.places)
+            self._roads = _network(topology, tuple(travel.entry_costs(self.places).items()))
+        key = owner,x,y,urgency if self.borders else 0
+        if key not in self._paths:
+            risk = (lambda a,b:urgency*self.known_risk(a,b,owner)) if self.borders else None
+            self._paths[key] = customs.path(self.places,self._roads,self.sea,x,y,owner,{},self.rules,
+                                           risk_for=risk,military=True)
+        return list(self._paths[key])
 
     def paths(self,owner,start):
         return {pid:path for pid,p in self.places.items() if p.get("house")==owner
@@ -198,6 +211,9 @@ class Field:
             participants=[victim,a["owner"]],kind=kind,goods=goods))
 
     def transit(self,commit):
+        # Road convoys are independent until they arrive. Keep deliveries,
+        # interceptions and ship transfers in order; batch positions only.
+        moved = {}
         for t in self.convoys:
             if t.get("ships"):
                 sea_supply.advance(self,t,commit)
@@ -227,13 +243,13 @@ class Field:
                 if elapsed:
                     self.incoming[t["army"]].update(goods)
                     if commit:
-                        db.military_freight.update_one({"_id":t["_id"]},dict(path=path,step=0,elapsed=elapsed))
+                        moved[t["_id"]] = dict(path=path,step=0,elapsed=elapsed)
                     continue
                 self.intercept_goods(here,path[1],owner,goods,commit)
             if len(path)>2 and +goods:
                 self.incoming[t["army"]].update(goods)
                 if commit:
-                    db.military_freight.update_one({"_id":t["_id"]},dict(path=path,step=1,elapsed=0,cargo=dict(goods)))
+                    moved[t["_id"]] = dict(path=path,step=1,elapsed=0,cargo=dict(goods))
                 continue
             if gift and commit and not t.get("camp"):
                 ally_supply.credit(t,goods,self.turn)
@@ -248,6 +264,9 @@ class Field:
                 self.returns[dst].update(goods)
             if commit:
                 db.military_freight.delete_one({"_id":t["_id"]})
+
+        if moved:
+            db.military_freight.update_batch(moved, loaded=self.convoys)
 
     def supply(self,budget,commit):
         self.shipping = sea_supply.Shipping(self.places)

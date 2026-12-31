@@ -68,7 +68,7 @@ def recruiting_front(pact):
         return False
     if not pact.get("secondary"):
         return True
-    war = group(pact)
+    war = db.war_sides.read(_id=pact["conflict"]) if pact.get("conflict") else None
     if not war or war.get("reason")=="holdout":
         return False
     return any(pact["house"] in side and pact["target_house"]==war["sides"][1-i][0]
@@ -85,12 +85,12 @@ def can_invite(name, caller, enemy, turn):
     if not can_support(name,caller,enemy,turn):
         return False
     # Both channels share one invitation per house per coalition for this war.
-    leader = db.house_relations.find_one(invitation_key(treaty(caller,enemy)))
+    leader = db.house_relations.read(**invitation_key(treaty(caller,enemy)))
     if not leader or leader.get("invited",{}).get(name)==leader["since"]:
         return False
-    guest = db.houses.find_one({"name":name}) or {}
-    return not guest.get("summons") and not db.envoys.find_one({"actor":name,"kind":"intervention"}) and not any(r["kind"] in ("assist","call")
-        for r in db.envoys.find({"recipient":name}))
+    guest = db.houses.read(name=name) or {}
+    return not guest.get("summons") and not db.envoys.read(actor=name,kind="intervention") and not any(r["kind"] in ("assist","call")
+        for r in db.envoys.indexed(recipient=name))
 
 
 def invited(name, caller, enemy):
@@ -102,16 +102,19 @@ def invited(name, caller, enemy):
 
 def can_support(name, caller, enemy, turn):
     from game.diplomacy import treaty
-    pact = treaty(caller, enemy)
-    if not recruiting_front(pact):
+    pact = db.house_relations.read(house=caller,target_house=enemy) or {}
+    if not recruiting_front(pact) or name in (group(pact) or {}).get("withdrawn",[]):
         return False
     own, foes = sides(caller, enemy, pact)
     if name in own or name in foes:
         return False
-    if any(treaty(name, h).get("relation")=="war" for h in own):
+    if any((db.house_relations.read(house=name,target_house=h) or {}).get("relation")=="war" for h in own):
         return False
+    from game.ultimatums import protected
     for h in foes:
-        other = treaty(name, h)
+        if protected(name,h,turn):
+            return False
+        other = db.house_relations.read(house=name,target_house=h) or {}
         if other.get("relation")=="war" or comrades(name,h):
             return False
     return True
@@ -222,7 +225,7 @@ def disband(war, turn, terms, forced=False):
             member,key = keep
             for x,y in ((a,b),(b,a)):
                 db.house_relations.update_one({"house":x,"target_house":y},
-                    dict(conflict=None,secondary=False,reason="holdout",aggressor=member,vote=key,
+                    dict(aim=None,conflict=None,secondary=False,reason="holdout",aggressor=member,vote=key,
                          since=turn,peace_by=None,terms=None,edict=None,royal_call=None,retry=0))
         else:
             change(a,b,"neutral",turn)

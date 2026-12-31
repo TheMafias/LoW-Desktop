@@ -19,7 +19,7 @@ class Logistics(Field):
     def __init__(self, places=None):
         self.places = places if places is not None else {p["id"]: p for p in db.province_details.find()}
         self.graph = build_province_adjacency(simulation_map())
-        self.controlled = {h["name"] for h in db.houses.find({"owner_id":PLAYER_ID})}
+        self.controlled = {h["name"] for h in db.houses.indexed(owner_id=PLAYER_ID)}
         self.units = load_all_units()
         self.records = {r["_id"]: r for r in db.army_supply.find()}
         self.relations = {}
@@ -53,7 +53,7 @@ class Logistics(Field):
                 key = f"visitors:{pid}:{owner}"
                 self.register(key,owner+" visitors",owner,pid,dict(+force),loose=True)
             self.garrisons[pid] = local
-        moving = [m for m in db.unit_movements.find({"status":"moving"}) if m.get("route")]
+        moving = [m for m in db.unit_movements.indexed(status="moving") if m.get("route")]
         for col in armies(moving, self.units):
             self.stacks.update(col["stacks"])
             self.register(col["army_id"], col.get("army_name") or col["owner_house"] + " Army",

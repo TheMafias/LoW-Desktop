@@ -2,11 +2,8 @@
 {% for key,n in force.items() if n %}{{ n }} × {{ units.get(key,{}).get('name',key) }}{{ ' · ' if not loop.last }}{% else %}None{% endfor %}
 {%- endmacro %}
 {% macro local_garrison() %}
-<h2>Garrison <em>{{ number(free.values()|sum) }} soldiers</em></h2>
-{% for uid,n in free.items() if n %}<div class="command-row"><span>{{ units.get(uid,{}).get("name",uid) }}<small>Available for deployment</small></span><strong>{{ number(n) }}</strong></div>{% else %}<p>No unassigned troops here.</p>{% endfor %}
-{% if free %}
-<button type="button" class="primary raise-army" data-muster>Form army</button>
-<button type="button" class="raise-army" data-muster="disband-dialog">Disband troops</button>
+{% if free.values()|sum %}
+<button type="button" class="link" data-muster="disband-dialog">Disband troops &middot; {{ focus.name }}</button>
 <dialog class="muster" id="disband-dialog" aria-labelledby="disband-title">
 <form method="post" action="{{ origin }}" data-roster data-return="1">
 {{ order('disband_troops') }}
@@ -25,12 +22,10 @@
 <div class="pair"><b data-total></b><button type="submit" class="primary" disabled>Disband troops</button></div>
 <small class="loss" role="alert"></small>
 </form></dialog>
-{% with group=none,town=focus %}{% include 'roster_dialog.html' %}{% endwith %}
+
 {% endif %}
 
-<h2>Stationed armies</h2>
-{% for a in formations %}<div class="command-row">{{ crest(banners[a.id].house) }}<span>{{ a.name }}<small>{{ roster(a.force) }}</small></span><button data-army="{{ a.id }}">Manage ›</button></div>
-{% else %}<p>No armies stationed here.</p>{% endfor %}
+{% if garrisons %}{% with group=none,town=focus %}{% include 'roster_dialog.html' %}{% endwith %}{% endif %}
 {% for h in houses if h.name in allied_visitors and focus.id in allied_visitors[h.name].towns %}
 {% if loop.first %}<h2>Visiting troops</h2>{% endif %}
 <div class="command-row">{{ crest(h) }}<span>House {{ h.name }}<small>{% for g in focus.foreign_units if g.owner_house==h.name %}{{ g.count }} {{ units[g.unit_id].name }}{{ ' · ' if not loop.last }}{% endfor %}</small></span>

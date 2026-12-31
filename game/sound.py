@@ -146,9 +146,11 @@ def geography(seed=0):
         if sid not in ocean:
             ocean.add(sid)
             pending.extend(nodes[sid]["neighbors"])
+    links=[]
     for pid in terrain:
         choices = [s for e in borders[pid] for s in sides[e] if s in ocean]
         if choices:
+            links.extend((pid,s) for s in choices)
             sid = min(choices,key=lambda s: math.dist(sites[s],sites[pid]))
             ports[pid] = sid
             nodes[sid]["homes"].append(pid)
@@ -180,6 +182,8 @@ def geography(seed=0):
         province["pass"] = not neighbors.issubset(seen)
     maritime = dict(_id="ocean",chart_version=2,nodes={s:n for s,n in nodes.items() if s in ocean},
                     ports=ports,boats=[],fleets=[])
+    from game.waters import prepare_chart
+    prepare_chart(maritime,links)
     for pid,base in settlement_climates(world).items():
         terrain[pid].update(apply_climate(base,35))
     return world,maritime,owners,terrain

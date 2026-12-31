@@ -1,0 +1,5 @@
+<h4>During construction</h4>
+<div class="upgrade-line"><span>Resource</span><span>Cost / wk</span><span>Town net / wk</span></div>
+{% for row in changes %}
+<div class="upgrade-line {{ 'loss' if row.net<0 or not row.ok else 'gain' }}"><span>{{ row.good }}</span><b>{{ number(row.charge) }}</b><b>{{ '%+.0f'|format(row.before) }} &rarr; {{ '%+.0f'|format(row.net) }}</b></div>
+{% else %}<small>No change to weekly resources.</small>{% endfor %}

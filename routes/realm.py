@@ -208,10 +208,10 @@ def deferred_upgrade(item, upgrade, current, town, logistics, freight, flows):
     def render():
         b = dict(item)
         from copy import deepcopy
-        upgrade_forecast(b, upgrade, current, town, deepcopy(logistics), freight, flows)
+        upgrade_forecast(b, upgrade, current, town, deepcopy(logistics, {id(logistics._roads): logistics._roads}) if getattr(logistics, "_roads", None) else deepcopy(logistics), freight, flows)
         labor = flows["labor"]
         return current_app.jinja_env.get_template("upgrade_tip.html").render(
-            b=b, labor=labor, spare=labor["available"]-labor["jobs"],
+            b=b, focus=town, labor=labor, spare=labor["available"]-labor["jobs"],
             number=lambda n: "{:,.0f}".format(n or 0))
     return render
 
@@ -392,6 +392,15 @@ def trade_previews(data, index, arrivals, turn):
         preview["prior"] = dict(prior)
 
 
+# Keep simulation histories and management records in their own panels.
+# Apply fog first, then remove fields the interactive canvas never consumes.
+_CHART_OMIT = frozenset({
+    "accounts", "garrison_homes", "recruit_towns", "buildings_state", "buildings",
+    "storage_policy", "limits", "resources", "net", "exports", "export_status",
+    "formations", "foreign_units", "shipbuilding", "industrial_reserve",
+})
+
+
 def realm_context(world, provinces):
     houses = list(db.houses.find({}))
     controlled = [h for h in houses if h.get("owner_id") == PLAYER_ID]
@@ -445,7 +454,7 @@ def realm_context(world, provinces):
     cache = flask_g.get("panels") if has_request_context() else None
     # Freight also updates threats, cargo reservations and military supply.
     # Keep those effects together and bind each copy to this panel's towns.
-    from copy import deepcopy
+    from copy import copy, deepcopy
     market = current_market()
     if cache is None or cache.economy is None:
         logistics = Logistics(index)
@@ -457,13 +466,15 @@ def realm_context(world, provinces):
                        weekly_flows(settlements, ledgers=books, logistics=logistics,
                                     freight=freight, temperature=weather(turn+WEEK)[3])}
         if cache is not None:
-            cache.economy = (deepcopy(logistics), freight, arrivals, projections, books)
+            cache.economy = (logistics, freight, arrivals, projections, books)
     else:
-        base = cache.economy[0]
-        memo = {id(base.places): index, id(base.graph): base.graph}
-        memo.update({id(place): index[i] for i,place in base.places.items()})
-        logistics = deepcopy(base, memo)
-        _, freight, arrivals, projections, books = cache.economy
+        base, freight, arrivals, projections, books = cache.economy
+        # Planning is complete. Panels only read the freight and supply network.
+        # Keep the town bindings and mutable lookup maps local to this request.
+        logistics = copy(base)
+        logistics.places = index
+        logistics.relations = base.relations.copy()
+        logistics.freight_to = base.freight_to.copy()
     if ledger is not None:
         ledger = deepcopy(books.get(focus["id"], ledger))
     capitals_by_house = {h["name"]:h.get("capital_province_id") for h in houses}
@@ -484,21 +495,28 @@ def realm_context(world, provinces):
     for p in settlements:
         pid = p["id"]
         effects, flows, net = projections[pid]
-        distance = find_province_distance(world, pid, capitals_by_house.get(p.get("house")), sea, adjacency=logistics.graph)
-        p["isolated"] = pid in isolated
-        p["stability"] = calculate_stability(p, distance, net, p["isolated"])
-        p["factors"] = stability_factors(p, distance, net, p["isolated"])
-        p["unrest_tax"] = int(100*unrest_loss(p["stability"]))
-        p["growth"] = calculate_population_growth(p)
-        p["prospect"] = (calculate_prosperity_gain_per_tick(p, p["stability"], flows)
-                         + market.get("prosperity_totals", {}).get(pid, 0))
-        p["net"] = net
-        p["stored"] = storehouse.used(p.get("stockpiles") or {})
-        p["storage_capacity"] = storehouse.capacity(p)
-        p["limits"] = storehouse.policy(p)
-        p["exports"] = storehouse.excess_rules(p)
-        p["export_status"] = flows["storage"].get("export_status",{})
-        p["overflow"] = sum(flows["storage"]["lost"].values())
+        if cache is not None and pid in cache.metrics:
+            p.update(cache.metrics[pid])
+        else:
+            distance = find_province_distance(world, pid, capitals_by_house.get(p.get("house")), sea, adjacency=logistics.graph)
+            p["isolated"] = pid in isolated
+            p["stability"] = calculate_stability(p, distance, net, p["isolated"])
+            p["factors"] = stability_factors(p, distance, net, p["isolated"])
+            p["unrest_tax"] = int(100*unrest_loss(p["stability"]))
+            p["growth"] = calculate_population_growth(p)
+            p["prospect"] = (calculate_prosperity_gain_per_tick(p, p["stability"], flows)
+                             + market.get("prosperity_totals", {}).get(pid, 0))
+            p["net"] = net
+            p["stored"] = storehouse.used(p.get("stockpiles") or {})
+            p["storage_capacity"] = storehouse.capacity(p)
+            p["limits"] = storehouse.policy(p)
+            p["exports"] = storehouse.excess_rules(p)
+            p["export_status"] = flows["storage"].get("export_status",{})
+            p["overflow"] = sum(flows["storage"]["lost"].values())
+            if cache is not None:
+                cache.metrics[pid] = {k:p[k] for k in (
+                    "isolated", "stability", "factors", "unrest_tax", "growth", "prospect",
+                    "net", "stored", "storage_capacity", "limits", "exports", "export_status", "overflow")}
         if not p["owned"]:
             continue
         stock = p.get("stockpiles") or {}
@@ -666,7 +684,8 @@ def realm_context(world, provinces):
             h.update(profiles[h["id"]])
     data["visible"] = visible
     if cache is None or not flask_g.panel_only:
-        data["chart"] = list(visibility.chart(provinces,visible))
+        data["chart"] = [{k:v for k,v in town.items() if k not in _CHART_OMIT}
+                         for town in visibility.chart(provinces,visible)]
     for water in data["ocean"]:
         if water["id"] not in visible:
             water["fogged"] = True
@@ -759,6 +778,9 @@ def realm_context(world, provinces):
     before = db.connection.total_changes
     reconcile(issues,turn)
     if cache is not None and cache.key[1] == before and before != db.connection.total_changes:
+        planner = current_app.extensions.get("next_week")
+        if planner and not flask_g.get("week_preview"):
+            planner.reconciled(cache.key[:3])
         cache.key = (db.connection, db.connection.total_changes, *cache.key[2:])
     data["feed"]=bulletin()
     data.update(local, incoming=incoming, next_council=day_label(turn + WEEK))
@@ -859,6 +881,11 @@ def realm_context(world, provinces):
                              for v in realm.active if v["rank"]=="Minor lord" and v.get("overlord_id") in realm.houses}
         from game.contacts import land_neighbors
         from game.envoys import authority
+        from game import war_aims, ultimatums
+        def conflict_summary(caller,enemy):
+            link=treaty(caller,enemy)
+            return war_aims.describe(link) if link.get("relation")=="war" else None
+        data["conflict_summary"]=conflict_summary
         public={h["name"]:[] for h in houses}
         def publish_tie(a,b,label):
             if a in public and b in public:
@@ -891,6 +918,14 @@ def realm_context(world, provinces):
         data.update(authority=authority,public_wars=[w for w in db.house_relations.find({"relation":"war"}) if not w.get("secondary") and w.get("aggressor")==w["house"]])
         realm=(merchants,land_neighbors(merchants))
         data["tributes"] = [t for t in db.tributes.find() if {t["receiver"], t["payer"]} & names]
+        # War overrides every other relation in either direction.
+        enemies = {}
+        for link in db.house_relations.snapshot():
+            if link.get("relation") == "war":
+                a,b = link["house"], link["target_house"]
+                if a and b and a != b:
+                    enemies.setdefault(a,set()).add(b)
+                    enemies.setdefault(b,set()).add(a)
         for house in houses:
             name = house["name"]
             if foreign and name!=foreign and get_house_relation(player["name"],name)!="war":
@@ -906,9 +941,16 @@ def realm_context(world, provinces):
             if king:
                 house["rebelling"] = treaty(name, king["name"]).get("reason") in REBELLIONS
             house["style"] = "Local" if name in names else profile(house)
-            house["wars"] = [h["name"] for h in houses if get_house_relation(name, h["name"]) == "war"]
+            house["wars"] = [h["name"] for h in houses if h["name"] in enemies.get(name,())]
             if player:
                 record = treaty(player["name"], name)
+                house["goal_towns"]=[dict(id=p["id"],name=p["name"]) for p in holdings
+                                     if not p.get("occupation") and not p.get("siege")]
+                house["demand"]=ultimatums.pending(player["name"],name)
+                house["truce"]=ultimatums.protected(player["name"],name,turn)
+                last=db.demand_history.read(_id=ultimatums.key(player["name"],name)) or {}
+                if last.get("retry",0)>turn:
+                    house["recent_demand"]=last
                 house["relation"] = get_house_relation(player["name"], name)
                 house["incoming"] = (record.get("offered_by") == name or
                                      (not record.get("offered_by") and treaty(name, player["name"]).get("relation") == "ally_proposed"))
@@ -923,6 +965,9 @@ def realm_context(world, provinces):
                 house["war_reason"] = REASONS.get(record.get("reason"))
                 house["peace_by"] = record.get("peace_by")
                 if house["relation"] == "war":
+                    goal=house["political_goal"]=war_aims.describe(record)
+                    house["can_expand"]=(not record.get("secondary") and goal["actor"]==player["name"]
+                        and not goal["expanded"] and war_aims.held(goal) and house["goal_towns"])
                     own_side, opposition = conflicts.sides(player["name"],name,record)
                     house["front_id"] = next(h["id"] for h in houses if h["name"]==opposition[0])
                     if name==opposition[0]:
@@ -1003,7 +1048,17 @@ def realm_context(world, provinces):
                         item, upgrade, current, town, cache.economy[0], freight, local["flows"]))
                 else:
                     upgrade_forecast(item,upgrade,current,town,logistics,freight,local["flows"])
-        data.update(existing=existing, building_yield=building_yield, catalog=catalog, available=[b for b in buildings
+        def build_changes(costs, weeks):
+            net = local["flows"]["before_storage"]
+            stock = focus.get("stockpiles") or {}
+            for key, charge in costs.items():
+                if charge:
+                    good = normalize_resource_key(key)
+                    before = net.get(good, 0)
+                    during = before - charge
+                    yield dict(good=good, charge=charge, before=before, net=during,
+                               ok=stock.get(good, 0) + during * weeks >= 0)
+        data.update(build_changes=build_changes, existing=existing, building_yield=building_yield, catalog=catalog, available=[b for b in buildings
                     if b["tier"] == 1 and b["class"] not in present and (b["class"] != "port" or focus["coastal"])])
     # Earlier saves recorded only player raids, without participant names.
     raids = []
@@ -1018,9 +1073,14 @@ def realm_context(world, provinces):
             markers[marker["army"]] = marker
         if len(raids) == 10 and report["turn"] < turn:
             break
-    trips = list(db.caravans.find())
+    if cache is not None and cache.trips is not None:
+        trips = [dict(t) for t in cache.trips]
+    else:
+        trips = [dict(t) for t in db.caravans.snapshot()]
     from game import merchant_fleets
     data["merchant_fleets"]=[dict(f,capacity=merchant_fleets.capacity(f),
+        weekly={g:sum(n*naval.SHIPS[k]["upkeep"].get(g,0) for k,n in f["ships"].items())
+                for g in dict.fromkeys(g for k in f["ships"] for g in naval.SHIPS[k]["upkeep"])},
         load=sum(x["amount"] for x in (f.get("voyage") or {}).get("cargo",[])),
         available=merchant_fleets.free_ships(index[f["home"]],f["ships"]))
         for f in merchant_fleets.fleets() if f["owner"] in names and f["home"] in index]
@@ -1034,11 +1094,16 @@ def realm_context(world, provinces):
     data["free_holds"] = naval.holds(focus or {},data["at_sea"])
     data["total_hold"] = sum(naval.holds(focus or {}))
     from game.caravans import blockaded
+    if cache is None or cache.trips is None:
+        costs = travel.entry_costs(index)
+        for t in trips:
+            t["weeks_left"] = travel.eta(t,index,costs)
+            t["blockaded"] = t.get("ships") and blockaded(t, index, coast, logistics)
+            t["blocked_by_siege"] = any(index.get(pid, {}).get("siege") for pid in t["path"][t["step"]:t["step"]+2])
+            t["threat"] = logistics.threats.get(t["_id"])
+        if cache is not None:
+            cache.trips = [dict(t) for t in trips]
     for t in trips:
-        t["weeks_left"] = travel.eta(t,index)
-        t["blockaded"] = t.get("ships") and blockaded(t, index, coast, logistics)
-        t["blocked_by_siege"] = any(index.get(pid, {}).get("siege") for pid in t["path"][t["step"]:t["step"]+2])
-        t["threat"] = logistics.threats.get(t["_id"])
         threat = t["threat"]
         if threat and not threat["guarded"]:
             markers[threat["army"]] = threat
@@ -1058,6 +1123,7 @@ def realm_context(world, provinces):
     data["wagons"].extend(dict(id=t["_id"],progress=travel.position(t,index),military=True,ship=bool(t.get("ships")),path=t["path"][t["step"]:t["step"]+2],
                                own=t["owner"] in names,danger=False) for t in logistics.convoys if len(t["path"])>t["step"]+1
                                and visibility.visible_cargo(t,names,visible))
+    from game.march_supply import upkeep as troop_bill, weeks as supply_weeks
     garrisons = []
     for place in provinces if panel == "military" else ():
         owners = {g["owner_house"] for g in place.get("foreign_units", []) if g["owner_house"] in names}
@@ -1066,11 +1132,13 @@ def realm_context(world, provinces):
         for owner in sorted(owners):
             free = roster(place,owner)[1]
             if sum(free.values()):
-                garrisons.append((place, free))
+                garrisons.append((place, free, wage_points(free)/SOLDIER_WEEKS, troop_bill(free,units)))
     transit = [t for t in trips if names.intersection((t["sender"],t["receiver"]))]
     risks = [t for t in transit if t["blockaded"] or t["blocked_by_siege"] or
              (t["threat"] and not t["threat"]["guarded"])]
-    data.update(garrisons=garrisons, risk_routes=len({(t["origin"],t["destination"]) for t in risks}),
+    if panel == "military":
+        garrisons.sort(key=lambda row: row[0]["id"] != request.args.get("province"))
+    data.update(supply_weeks=supply_weeks, garrisons=garrisons, risk_routes=len({(t["origin"],t["destination"]) for t in risks}),
                 field_armies=[a for a in banners.values() if a["own"]],
                 at_risk=risks, raids=raids)
     if active and active["own"]:
@@ -1096,6 +1164,22 @@ def realm_context(world, provinces):
         graph, sea = roads(index)
         from game.deals import road,embargoes
         wars=embargoes()
+        from game.sea_routes import schedules
+        # Keep both directions tied to the assigned fleet before town-wide grouping.
+        manifests = {f["_id"]: [] for f in data["merchant_fleets"]}
+        for route in data["routes"]:
+            if route.get("paired") and route.get("fleet_id") in manifests:
+                manifests[route["fleet_id"]].append(dict(
+                    a=route["from"], b=route["to"], out=route["out"], back=route.get("back") or {}))
+        for fleet in data["merchant_fleets"]:
+            fleet["manifests"] = manifests[fleet["_id"]]
+            for route in fleet["routes"]:
+                fleet["manifests"].append(dict(
+                    a=route.get("base",fleet["home"]), b=route["target"],
+                    out=route["out"], back=route["back"], paused=route.get("paused")))
+        data["sea_schedules"]=schedules(data["routes"],index)
+        scheduled={key for plan in data["sea_schedules"] for key in plan["ids"]}
+        data["routes"]=[r for r in data["routes"] if not r.get("paired") and r["_id"] not in scheduled]
         underway = {}
         for trip in db.caravans.snapshot():
             if trip.get("carrier_secondary") or not trip.get("carrier") or trip.get("merchant_fleet"):
@@ -1165,6 +1249,8 @@ def realm_context(world, provinces):
             if fleet.get("paused"):
                 continue
             for route in fleet["routes"]:
+                if route.get("player_route") in scheduled:
+                    continue
                 a,b = fleet["home"],route["target"]
                 if route.get("paused") or focus["id"] not in (a,b):
                     continue

@@ -33,17 +33,17 @@ def willing(a,b,houses,plans,wars):
 
 def sea_paths(coast,origin,places,cache):
     if origin not in cache:
-        start=coast.get(origin)
+        start=waters.access(coast.state,origin)
         blocks={}
         if any(f['blockade'] for f in coast.state['fleets']):
             escort=sum(f['count'] for f in coast.state['fleets'] if f['position']==origin)
             blocks=waters.known_guards(coast,places[origin]['house'],escort)
-        routes=waters.paths(coast.nodes,start,blocks) if start and start not in blocks else {}
+        routes=waters.paths(coast.nodes,start,blocks)
         cache[origin]=routes
     return cache[origin]
 
 def voyage(coast,x,y,places,cache):
-    route=sea_paths(coast,x,places,cache).get(coast.get(y))
+    route=waters.to_port(coast.state,sea_paths(coast,x,places,cache),y)
     return [x]+route+[y] if route and x!=y else []
 
 def groups(places,houses,coast,finished=True):
@@ -99,9 +99,9 @@ def first_harbors(places, houses, plans, graph, coast, port, wars):
             if i not in coast or not safe(p):
                 continue
             paths = sea_paths(coast, i, places, {})
-            partners = [j for j in markets if coast[j] in paths and places[j]['house'] in plans
+            partners = [j for j in markets if waters.to_port(coast.state,paths,j) and places[j]['house'] in plans
                         and willing(a, places[j]['house'], houses, plans, wars)]
-            links = [len(paths[coast[j]]) for j in partners]
+            links = [len(waters.to_port(coast.state,paths,j)) for j in partners]
             food_risk = (p.get('hunger_weeks') or r['first'].get('Food',99)<=26
                          or r['stock'].get('Food',0)<r['targets'].get('Food',0))
             relief = False

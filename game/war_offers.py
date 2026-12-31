@@ -103,7 +103,8 @@ def banner_margin(lord, guest, enemy, plan, royal, turn):
         oath = bond+(loyalty-50)//3+(50-trust)//3+(50-guest["allegiance"])//2
         oath -= 20*bool(plan.get("emergency"))
         margin = min(margin,oath-30-enemy.get("legitimacy",75)//3)
-    return margin
+    from game.war_aims import interest
+    return margin+interest(guest["name"],lord["name"],enemy["name"],plan,bound=True)
 
 
 def budget(lord, enemy, since):

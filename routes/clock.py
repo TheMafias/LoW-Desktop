@@ -66,12 +66,19 @@ def advance(action):
     except OverflowError:
         return {"error": "The calendar has reached its last supported date."}, 400
     steps = schedule(turn)
-    job_id = db.tick_jobs.insert_one(dict(status="queued", created_at=datetime.utcnow(),
-        requested_by=PLAYER_ID, selected=steps, source="calendar"))
-    run_tick_job(job_id, steps, PLAYER_ID, day=day)
-    job = db.tick_jobs.find_one({"_id": job_id})
+    planner = current_app.extensions.get("next_week")
+    job = planner.consume(turn) if planner else None
+    if job is None:
+        job_id = db.tick_jobs.insert_one(dict(status="queued", created_at=datetime.utcnow(),
+            requested_by=PLAYER_ID, selected=steps, source="calendar"))
+        run_tick_job(job_id, steps, PLAYER_ID, day=day)
+        job = db.tick_jobs.find_one({"_id": job_id})
     if job["status"] != "finished":
         return {"error": "Week rolled back. See World Tools → Tick Manager for details."}, 500
+
+    # Overlap the next calculation with this week's backup and rendering.
+    if planner:
+        planner.prepare()
 
     # Every completed week is a checkpoint when autosaves are enabled.
     decree = pending_decree()

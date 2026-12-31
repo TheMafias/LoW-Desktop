@@ -71,19 +71,19 @@ def yard(place):
 
 def sea_paths(coast,origin):
     if origin not in coast:return {}
-    start=coast[origin]
+    start=waters.access(coast.state,origin)
     blocks={}
     if any(f["blockade"] for f in coast.state["fleets"]):
         owner=db.province_details.find_one({"id":origin})["house"]
         escort=sum(f["count"] for f in coast.state["fleets"] if f["position"]==origin)
         blocks=waters.known_guards(coast,owner,escort)
-    return {} if start in blocks else waters.paths(coast.nodes,start,blocks)
+    return waters.paths(coast.nodes,start,blocks)
 
 
 def passage(coast,origin,target):
     if origin==target or origin not in coast or target not in coast:
         return []
-    route=sea_paths(coast,origin).get(coast[target])
+    route=waters.to_port(coast.state,sea_paths(coast,origin),target)
     return [origin]+route+[target] if route else []
 
 
@@ -325,9 +325,9 @@ def fishing_plan(place,report,plan,issue,catalog):
     if not state or coast not in state["nodes"]:
         return False
     blocked=waters.guards(state,place["house"])
-    if coast in blocked:
+    inbound=waters.paths(state["nodes"],waters.access(state,place["id"]),blocked)
+    if not inbound:
         return False
-    inbound=waters.paths(state["nodes"],coast,blocked)
     rivals=Counter(b["target"] for b in state["boats"])
     rivals[coast]+=pending
     gain,_=waters.best(state["nodes"],{k:[place["id"]]+path for k,path in inbound.items()},inbound,rivals,RULES["cargo"])

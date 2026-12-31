@@ -1,6 +1,12 @@
+{% macro resources_due(items,stock=none) %}
+{% for key,n in items.items() if n %}
+{% set label=key|replace('_',' ')|title %}
+<span aria-label="{{ n }} {{ label }}" title="{{ label }}" class="{{ 'loss' if stock is not none and stock.get(label,0)<n }}">{{ icon('gold' if label=='Gold' else label) }}{{ n }}</span>
+{% endfor %}
+{% endmacro %}
 {% macro progress(left,total,active,paused=false) %}
 {% if active %}{{ 'Paused · ' if paused }}{{ left }} week{{ 's' if left!=1 }} left
-<progress value="{{ [0,total-left]|max }}" max="{{ total }}" aria-label="Weeks completed"></progress>
+<progress value="{{ [0,total-left]|max }}" max="{{ total }}" aria-label="Weeks completed" title="{{ total-left }} of {{ total }} weeks completed"></progress>
 {% else %}Queued{% endif %}
 {% endmacro %}
 {% macro controls(facility,position,name,version) %}
@@ -30,7 +36,7 @@
 </nav>
 <div data-catalog="Barracks">
 {% if active_wars and not focus.occupation %}
-{% if focus.levy_owner %}<small>Levies raised ? {{ focus.levy_unrest }} unrest</small>
+{% if focus.levy_owner %}<small>Levies raised &middot; {{ focus.levy_unrest }} unrest</small>
 {% else %}
 <form method="post" action="{{ origin }}">{{ order('raise_levy') }}
 <button type="submit" {% if focus.population < 10 %}disabled{% endif %}>Raise {{ [100,(focus.population//10)|int]|min }} emergency levies</button>
@@ -43,16 +49,30 @@
 <h2>Recruit troops <em>{{ number(focus.population) }} residents</em></h2>
 <small>{{ focus.capacity }} training slot{{ 's' if focus.capacity!=1 }} · 100 soldiers per order</small>
 {% for uid,u in units.items() if uid!="levy" %}
-<div class="recruit-card">
-<details class="unit-stats"><summary><span>{{ u.name }}</span><small>{{ u.training_time_ticks }}w · {{ costs(u.training_cost)|title }}</small></summary>
-<small>Requires 100 {{ units[u.prerequisite].name if u.prerequisite else "residents" }}</small><div class="line">Health <b>{{ u.hp_per_unit }} HP</b></div>
-<div class="line">Damage <b>{{ u.damage_per_unit }} · {{ u.damage_type }}</b></div>
-<div class="line"><span title="Plains and grassland 5 · Forest 6 · Hills 7 · Mountains 9 · Sea 1 · Dirt road saves 1 point on land">Movement points / week</span> <b>{{ u.movement_speed }}</b></div>
-<small>Weekly upkeep per 100 · {{ u.weekly_wage }} gold + supplies</small>{{ costs(u.batch_upkeep) }}{% if u.operations %}<small>While bombarding, also</small>{{ costs(u.operations) }}{% endif %}
-</details>
+{% set need=units[u.prerequisite].name if u.prerequisite else 'residents' %}
+{% set have=returning.get(u.prerequisite,{}).values()|sum if u.prerequisite else focus.population %}
+{% set stock=focus.stockpiles or {} %}
+{% set short=namespace(any=false) %}
+{% for key,n in u.training_cost.items() if stock.get(key|title,0)<n %}{% set short.any=true %}{% endfor %}
+<div class="training-choice{% if have<100 or short.any %} limited{% endif %}" tabindex="0" aria-describedby="flow-train-{{ uid }}">
+<div><div class="train-title">{{ u.name }}<span>{{ u.training_time_ticks }}w</span></div>
+<div class="train-bill">{{ resources_due(u.training_cost,stock) }}
+{% if have<100 %}<span class="loss">Need {{ 100-have }} {{ need }}</span>{% endif %}</div></div>
 <form method="post" action="{{ origin }}">{{ order('train_unit') }}<input type="hidden" name="count" value="1">
-<button name="unit_id" value="{{ uid }}" aria-label="Recruit {{ u.name }}" {% if (free.get(u.prerequisite,0) if u.prerequisite else focus.population)<100 %}disabled{% endif %}>{{ 'Queue' if total_training>=focus.capacity else 'Recruit' }}</button></form>
-
+<button name="unit_id" value="{{ uid }}" aria-describedby="flow-train-{{ uid }}" aria-label="Recruit {{ u.name }}" {% if have<100 %}disabled{% endif %}>{{ 'Queue' if total_training>=focus.capacity else 'Recruit' }}</button></form>
+</div>
+<div class="flow-tip work-tip recruit-tip" role="tooltip" id="flow-train-{{ uid }}" hidden>
+<strong>{{ u.name }} <span>{{ u.training_time_ticks }}w</span></strong>
+<div class="work-line"><span>Requires 100 {{ need }}</span><b class="{{ 'loss' if have<100 }}">{{ number(have) }} available</b></div>
+{% for key,n in u.training_cost.items() %}
+{% set held=stock.get(key|title,0) %}
+<div class="work-line"><span>{{ icon(key|title) }} {{ key|title }}</span><b class="{{ 'loss' if held<n }}">{{ n }}{% if held<n %} &middot; Short {{ number(n-held) }}{% endif %}</b></div>
+{% endfor %}
+<div class="work-line"><span>Health</span><b>{{ u.hp_per_unit }} HP</b></div>
+<div class="work-line"><span>Damage</span><b>{{ u.damage_per_unit }} &middot; {{ u.damage_type }}</b></div>
+<div class="work-line"><span>Movement points / week</span><b>{{ u.movement_speed }}</b></div>
+<div class="work-line"><span>Upkeep / week per 100</span><b class="train-bill">{{ resources_due({'gold':u.weekly_wage}) }}{{ resources_due(u.batch_upkeep) }}</b></div>
+{% if u.operations %}<div class="work-line"><span>Bombardment extra</span><b class="train-bill">{{ resources_due(u.operations) }}</b></div>{% endif %}
 </div>
 {% endfor %}{% endif %}
 </div>
@@ -67,10 +87,10 @@
 {% set count=fleet.get(key,0) %}
 {% set away=at_sea[focus.id,key] if ship.cargo is defined else 0 %}
 <div class="recruit-card">
-<details class="unit-stats"><summary><span>{{ ship.name }}</span><small>{% if ship.cargo is defined %}{{ ship.cargo }} cargo · {% endif %}{{ ship.weeks }}w · {{ ship.gold }} gold · {{ count }} built</small></summary>
-<small>{{ 'Total materials' if ship.cargo is defined else 'Materials upfront' }} · {{ costs(ship.materials) }}</small>
-{% if ship.cargo is defined %}<small>Weekly build · {{ costs(weekly_ship_costs[key]) }}</small>{% endif %}
-<small>Weekly upkeep · {{ costs(ship.upkeep) }}</small>
+<details class="unit-stats"><summary><span>{{ ship.name }}</span><small>{% if ship.cargo is defined %}{{ ship.cargo }} cargo · {% endif %}{{ ship.weeks }}w · {{ icon("gold") }} {{ ship.gold }} · {{ count }} built</small></summary>
+<small>{{ 'Total materials' if ship.cargo is defined else 'Materials upfront' }} · <span class="train-bill">{{ resources_due(ship.materials) }}</span></small>
+{% if ship.cargo is defined %}<small>Weekly build · <span class="train-bill">{{ resources_due(weekly_ship_costs[key]) }}</span></small>{% endif %}
+<small>Weekly upkeep · <span class="train-bill">{{ resources_due(ship.upkeep) }}</span></small>
 <p>{% if ship.cargo is defined %}{{ count-away }} unassigned · {{ physical_at_sea[focus.id,key] }} at sea · {{ away-physical_at_sea[focus.id,key] }} assigned in port.{% elif key=='fish' %}Fishes automatically and delivers food on return.{% else %}Protects departures in port and can blockade crossings at sea.{% endif %}</p>
 {% if count > away %}
 <form method="post" action="{{ origin }}" title="Retire one ship without a refund?">{{ order('ship_retire') }}<button class="danger" name="kind" value="{{ key }}">Retire</button></form>
@@ -126,8 +146,8 @@
 {% set bill=ship_bills[loop.index0] if loop.index<=yard.slots else none %}
 <div class="training-slot"><span>{{ ships[job.kind].name }}
 <small>{{ progress(job.weeks,job.duration|default(ships[job.kind].weeks),loop.index<=yard.slots,focus.siege or focus.occupation or (bill and bill.short)) }}</small>
-{% if bill and bill.due %}<small>Next payment · {{ costs(bill.due) }}</small>
-{% if bill.short %}<small class="loss">Short · {{ costs(bill.short) }}</small>{% endif %}
+{% if bill and bill.due %}<small>Next payment · <span class="train-bill">{{ resources_due(bill.due) }}</span></small>
+{% if bill.short %}<small class="loss">Short · <span class="train-bill">{{ resources_due(bill.short) }}</span></small>{% endif %}
 {% elif not job.materials %}<small>Materials prepaid</small>{% endif %}</span>
 {{ controls('port',loop,ships[job.kind].name,port_version) }}</div>
 {% else %}<small>{{ 'No ships under construction.' if focus.port else 'No port in this settlement.' }}</small>{% endfor %}

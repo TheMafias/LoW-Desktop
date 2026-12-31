@@ -136,7 +136,7 @@ def coordinate(turn,houses,plans,land,graph,moving):
     reviews = []
     priorities = defaultdict(Counter)
     guards = defaultdict(set)
-    for pact in db.house_relations.find({"relation":"war"}):
+    for pact in db.house_relations.indexed(relation="war"):
         a,b = pact["house"],pact["target_house"]
         if pact.get("secondary") or pact.get("vote") or a not in houses:
             continue

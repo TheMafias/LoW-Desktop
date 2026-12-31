@@ -22,11 +22,18 @@ def points(path, places, step=0):
     return sum(cost(places.get(pid, {})) for pid in path[step+1:])
 
 
-def eta(trip, places):
+def entry_costs(places):
+    """Freeze terrain and completed roads for one pass over a fleet."""
+    return {pid: cost(p) for pid, p in places.items()}
+
+
+def eta(trip, places, costs=None):
     step = trip.get("step", 0)
     if trip.get("ships"):
         return len(trip["path"]) - 1 - step
-    return max(0, points(trip["path"], places, step) - trip.get("elapsed", 0))
+    distance = (points(trip["path"], places, step) if costs is None else
+                sum(costs.get(pid, 1) for pid in trip["path"][step+1:]))
+    return max(0, distance - trip.get("elapsed", 0))
 
 
 def advance(trip, path, places):
@@ -38,7 +45,7 @@ def advance(trip, path, places):
 
 def position(trip, places):
     if trip.get("ships"):
-        return .5
+        return 0 if trip["path"][trip["step"]].startswith("sea-") else .5
     target = trip["path"][trip["step"]+1]
     return min(1, (trip.get("elapsed", 0) + .5) / cost(places.get(target, {})))
 

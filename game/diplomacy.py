@@ -65,7 +65,7 @@ def change(a, b, state, turn, **fields):
         _set_relation(a, b, state)
         for first, second in ((a, b), (b, a)):
             db.house_relations.update_one({"house": first, "target_house": second}, {
-                "failed_operations":0, "blocked_goal":None, "rally_after":0, "campaign_goal":None, "banner_called":False, "since": turn, "conflict":None, "secondary":False, "vote":None, "authority":None, "claimed":[], "offered_by": None, "peace_by": None, "terms": None,
+                "aim":None, "failed_operations":0, "blocked_goal":None, "rally_after":0, "campaign_goal":None, "banner_called":False, "since": turn, "conflict":None, "secondary":False, "vote":None, "authority":None, "claimed":[], "offered_by": None, "peace_by": None, "terms": None,
                 "edict": None, "royal_call": None, "reason": None, "aggressor": None, "retry": 0, **fields})
 
 
@@ -145,7 +145,7 @@ def allegiance(house, amount, reason="Royal policy", turn=None):
     return adjust(house, amount, reason, turn)
 
 
-def declare_war(attacker, defender, turn, cause):
+def declare_war(attacker, defender, turn, cause, *, aim=None):
     a, b = attacker["name"], defender["name"]
     if defender.get("royal") or attacker.get("royal"):
         subject = attacker if defender.get("royal") else defender
@@ -172,12 +172,14 @@ def declare_war(attacker, defender, turn, cause):
             writs = side["writs"].copy()
             del writs[other["id"]]
             db.houses.update_one({"id": side["id"]}, {"writs": writs})
+    from game.war_aims import objective
+    aim=aim or objective(a,b,cause)
     edict = dict(backed=a) if cause == "writ" else None
-    change(a, b, "war", turn, aggressor=a, reason=cause, edict=edict, claimed=claimed, authority=authority)
+    change(a, b, "war", turn, aggressor=a, reason=cause, edict=edict, claimed=claimed, authority=authority, aim=aim)
     return f"War declared on House {b} · {REASONS[cause]}."
 
 
-def player_action(player, target, action, reason="land"):
+def player_action(player, target, action, reason="land", objective_id=None):
 
     turn = db.campaign.find_one({"_id": "info"})["turn"]
     a, b = player["name"], target["name"]
@@ -196,7 +198,22 @@ def player_action(player, target, action, reason="land"):
             return "Choose an available war reason. Prepare claims through Intrigue."
         if not all(db.province_details.find_one({"house": n, "is_sea": {"$ne": True}}) for n in (a, b)):
             return "Both houses must hold land."
-        return declare_war(player, target, turn, reason)
+        from game import ultimatums, war_aims
+        if ultimatums.protected(a,b,turn):
+            return "A negotiated truce is still in force."
+        try:
+            if ultimatums.pending(a,b):
+                return "Wait for the diplomatic response before declaring war."
+            last=db.demand_history.read(_id=ultimatums.key(a,b)) or {}
+            prior=last.get("aim",{})
+            if (not objective_id and last.get("retry",0)>turn and prior.get("actor")==a
+                    and prior.get("cause")==reason and ultimatums.valid(prior)):
+                aim=prior
+            else:
+                aim=war_aims.objective(a,b,reason,objective_id or None)
+        except ValueError as error:
+            return str(error)
+        return declare_war(player,target,turn,reason,aim=aim)
     if action == "peace" and state == "war":
         if pact.get("peace_by") == b:
             if pact.get("terms"):

@@ -62,7 +62,7 @@ def review(towns, graph, land, houses, plans, enemies, allies, moving):
     retention = 1
     if enemies:
         from game.storage import db
-        wars = list(db.house_relations.find({"house":owner,"relation":"war"}))
+        wars = db.house_relations.indexed(house=owner,relation="war")
         retention = .7
         if any(w.get("aggressor") != owner for w in wars):
             retention = .6

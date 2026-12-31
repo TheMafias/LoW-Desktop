@@ -56,8 +56,9 @@ def outlook(places, turn=None, deficits=None, *, signed=None):
     later = Counter()
     for trip in departures:
         later[trip["destination"],trip["resource"]] += trip["amount"]
+    costs = travel.entry_costs(places)
     for trip in db.caravans.snapshot():
-        if travel.eta(trip,places) > 1 and places.get(trip["destination"],{}).get("house") == trip["receiver"]:
+        if travel.eta(trip,places,costs) > 1 and places.get(trip["destination"],{}).get("house") == trip["receiver"]:
             later[trip["destination"],trip["resource"]] += trip["amount"]
             if trip.get("maritime_hub") or trip.get("merchant_fleet"):
                 remaining=trip["amount"]
@@ -138,7 +139,7 @@ def outlook(places, turn=None, deficits=None, *, signed=None):
     return needs, spare
 
 
-def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=None, aid=False, vendor=None, shipping=None, wars=None, exchange=False, open_roads=False):
+def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=None, aid=False, vendor=None, shipping=None, wars=None, exchange=False, open_roads=False, market_road=None):
     best = None
     budget = max(0, buyer.get("treasury",0)//4)
     if council and not council.get("emergency"):
@@ -190,7 +191,7 @@ def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=
                     continue
                 if land is None:
                     land = (list(graph.shortest(source,target)) if open_roads else
-                            road(places,graph,sea,source,target,wars))
+                            market_road(source,target) if market_road else road(places,graph,sea,source,target,wars))
                     passage = []
                     if shipping and source in shipping[0] and target in shipping[0]:
                         coast,busy = shipping
@@ -1017,6 +1018,32 @@ def review(turn):
     clear = hasattr(graph,"shortest") and not any(
         p.get("siege") or p.get("occupation") or p.get("commercial") or p.get("is_sea")
         for p in places.values())
+    # Only valid during this scoring pass. Check the common shortest path
+    # against the sender's obstacles before attempting a risk-aware search.
+    obstacles = {}
+    def market_road(source, target):
+        sender = places[source]["house"]
+        if not hasattr(graph, "shortest") or places[source].get("siege"):
+            return road(places,graph,sea,source,target,wars)
+        route = graph.shortest(source,target)
+        if not route:
+            return []
+        if sender not in obstacles:
+            enemies = wars.get(sender,())
+            banned = {r["actor"] for r in wars[None] if r["kind"]=="transit" and r["target"]==sender}
+            unsafe, closed = set(graph).difference(places), set()
+            for pid,p in places.items():
+                if (sea.get(pid) or p.get("occupation") or p.get("siege") or p.get("house") in enemies
+                    or (enemies and any(g["owner_house"] in enemies for g in p.get("foreign_units",())))):
+                    unsafe.add(pid)
+                if p.get("house") in banned or not customs.permits(p,sender,"transit"):
+                    closed.add(pid)
+            obstacles[sender] = unsafe,closed
+        unsafe,closed = obstacles[sender]
+        if unsafe.isdisjoint(route[1:]) and closed.isdisjoint(route[1:-1]):
+            return list(route)
+        return road(places,graph,sea,source,target,wars)
+
     for a,b,commercial,friendly in pairs:
         key = "|".join(sorted((houses[a]["id"],houses[b]["id"])))
         penalty = penalties.get(frozenset((a,b)),0)
@@ -1044,14 +1071,14 @@ def review(turn):
                                    demand,
                                    supply_by_house[seller],
                                    graph,sea,prices,plan,aid,councils.get(houses[seller]["id"]),shipping,wars,
-                                   exchange=bool(plan and houses[seller]["id"] in councils),open_roads=open_roads)
+                                   exchange=bool(plan and houses[seller]["id"] in councils),open_roads=open_roads,market_road=market_road)
             if not candidate and aid and commercial:
                 # An emergency food appeal must not exclude a paid industrial purchase.
                 aid = False
                 candidate = best_offer(houses[buyer],houses[seller],places,demand,
                     supply_by_house[seller],graph,sea,prices,
                     plan,False,councils.get(houses[seller]["id"]),shipping,wars,
-                    exchange=bool(plan and houses[seller]["id"] in councils),open_roads=open_roads)
+                    exchange=bool(plan and houses[seller]["id"] in councils),open_roads=open_roads,market_road=market_road)
             if candidate:
                 rating,offer = candidate
                 view = (plan or {}).get("views",{}).get(seller,{})

@@ -96,6 +96,11 @@ def main():
 
 def show_game(webview, make_server, interface):
     app, launch_path = interface
+    from game.next_week import NextWeek
+    try:
+        app.extensions["next_week"] = NextWeek()
+    except Exception:
+        logging.exception("Using foreground simulation")
     # Serial requests prevent edits and simulation steps from interleaving.
     server = make_server("127.0.0.1", 0, app, threaded=True)
     host = f"127.0.0.1:{server.server_port}"
@@ -118,6 +123,8 @@ def show_game(webview, make_server, interface):
     finally:
         server.shutdown()
         server.server_close()
+        if "next_week" in app.extensions:
+            app.extensions["next_week"].close()
         logging.info("Desktop closed")
 
 

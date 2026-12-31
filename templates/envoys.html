@@ -39,6 +39,31 @@
 {% endif %}
 {% if not house_tab or house_tab=='Military' %}
 {% if h.holdings and not h.comrade %}
+{% set d=h.demand %}
+{% if d %}
+<div class="item"><strong>House {{ d.actor }} demands terms from {{ d.enemy }}</strong>
+<p>{{ d.aim.label }}</p>{% if d.counter %}<p>{{ d.enemy }} offers {{ d.counter }} gold instead.</p>{% endif %}
+<small>Awaiting {{ d.recipient }} until {{ day_label(d.expires) }}. Refusal or expiry may lead to war.</small>
+{% if d.recipient==player.name %}
+<form method="post" action="/api/envoys">{{ target(h.name) }}
+<input type="hidden" name="kind" value="demand_reply"><input type="hidden" name="started" value="{{ d.started }}">
+<div class="inline"><button name="response" value="accept">Accept</button><button name="response" value="refuse">Refuse</button>
+{% if not d.counter and not d.extended %}<button name="response" value="delay">Ask for 2 weeks</button>{% endif %}</div>
+{% if not d.counter %}<div class="inline"><label>Gold instead<input name="counter" type="number" min="1"></label><button name="response" value="counter">Counteroffer</button></div>{% endif %}
+</form>{% endif %}</div>
+{% elif h.recent_demand %}
+<p>{{ h.recent_demand.result }} {{ 'Truce' if h.truce else 'No new demands' }} until {{ day_label(h.recent_demand.retry) }}.</p>
+{% if not h.truce and h.recent_demand.aim.actor==player.name %}<small>Previous demand &middot; {{ h.recent_demand.aim.label }}</small>{% endif %}
+{% elif h.relation=='neutral' %}
+<details class="declaration"><summary>Send demands</summary>
+<form method="post" action="/api/envoys">{{ target(h.name) }}
+<label>Terms<select name="term">{% if h.goal_towns|length>1 %}{% for p in h.goal_towns %}<option value="town-{{ p.id }}">Cede {{ p.name }}</option>{% endfor %}{% endif %}
+<option value="gold">Gold</option>{% for g in resources %}<option value="goods-{{ g }}">{{ g }}</option>{% endfor %}
+{% if 'defiance' in h.war_options %}<option value="submission">Submission</option>{% endif %}</select></label>
+<label>Amount for gold or goods<input type="number" name="amount" min="1" max="100000"></label>
+<small>Acceptance secures a 26-week truce. Refusal leaves you free to declare war.</small>
+<button name="kind" value="demand">Send demand</button></form></details>
+{% endif %}
 <details class="declaration"><summary>Declare war · reasons and terms</summary>
 {% if pact or h.relation=='ally' or accords.access(player.name,h.name) or accords.access(h.name,player.name) %}<p class="loss">War ends military access. Breaking a marriage pact costs 50 opinion. Marriage continues.</p>{% endif %}
 {% for cause,r in h.reactions.items() %}<details><summary>{{ h.war_options[cause] }} {{ '· Approved by ' ~ r.issuer if r.issuer }}</summary>

@@ -26,6 +26,10 @@ def margin(view, council, opponent, pact, *, reverse=False):
         if pact.get("aggressor") != opponent:
             # A rebel signing white peace forfeits the challenge.
             pressure -= 10 + .2 * (traits.get("ambition", 50) - 50)
+    from game.war_aims import adjustment as objective_pressure
+    if pact.get("aim"):
+        leader=(view["opposition"] if reverse else view["side"])[0]
+        pressure+=objective_pressure(pact,leader)
     from game.war_outlook import adjustment
     pressure += adjustment(view.get("outlooks",(None,None))[int(reverse)],council)
     return round(pressure, 2)

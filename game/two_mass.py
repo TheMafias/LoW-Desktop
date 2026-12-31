@@ -28,6 +28,14 @@ def point(x,y):
     return dict(x=round(x/800,7),y=round(y/450,7))
 
 
+def shore_links():
+    data=atlas()
+    count=len(data["owners"])
+    for a,b in data["sides"]:
+        if a<count<=b:
+            yield f"p{a+1}",f"sea-{b-count}"
+
+
 def geography(seed=0):
     data = atlas()
     rng = random.Random(seed)
@@ -111,4 +119,7 @@ def geography(seed=0):
         node["homes"].append(p["id"])
         if not node["home"]:
             node.update(home=p["id"],name=p["name"]+" Bay")
-    return world,dict(_id="ocean",chart_version=2,nodes=nodes,ports=ports,boats=[],fleets=[]),owners,terrain
+    from game.waters import prepare_chart
+    maritime=dict(_id="ocean",chart_version=2,nodes=nodes,ports=ports,boats=[],fleets=[])
+    prepare_chart(maritime,shore_links())
+    return world,maritime,owners,terrain

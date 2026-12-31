@@ -807,6 +807,49 @@ details[open] summary:before{transform:rotate(90deg)}
 
 #panel[aria-busy="true"] .panel-opening{color:var(--gold);box-shadow:inset 0 3px var(--gold);cursor:progress}
 
+/* Merchant fleets */
+#panel[data-current="Merchant Fleets"] #town-window .panel-body{padding:0;scrollbar-gutter:auto}
+#panel .mf-grid{display:grid;height:100%;grid-template-columns:48% 52%;grid-template-rows:40% 60%;font-size:13px;font-variant-numeric:tabular-nums}
+#panel [data-section="Merchant Fleets"]:has(.mf-grid){height:100%}
+#panel .mf-grid>div{min-width:0;min-height:0;display:flex;flex-direction:column}
+#panel .mf-list{grid-area:1/1/3/2}
+#panel .mf-side{grid-area:1/2;border-left:1px solid #40525c}
+#panel .mf-side[data-for-fleet=new]{grid-row:1/3}
+#panel .mf-routes{grid-area:2/2;border-left:1px solid #40525c;border-top:1px solid #40525c}
+#panel .mf-actions{grid-area:2/1;border-top:1px solid #40525c}
+#panel .mf-grid:has(.mf-actions:not([hidden])) .mf-list{grid-row:1}
+#panel .mf-grid .mf-row{min-height:25px}
+#panel .mf-grid .mf-side .mf-line{min-height:23px}
+#panel .mf-grid .mf-side:not([data-for-fleet=new]) .mf-scroll{padding-bottom:2px}
+#panel .mf-routes .mf-scroll{flex:1;padding-bottom:2px}
+#panel .mf-manifest{display:grid;height:100%;min-height:216px;grid-template-rows:repeat(12,1fr)}
+#panel .mf-load{display:grid;grid-template-columns:36% 32% 32%;align-items:center}
+#panel .mf-load+.mf-load{border-top:1px solid #263944}
+#panel .mf-load small:not(:first-child){text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#panel .mf-load small:is(.gain,.loss){font-weight:600;font-size:13px}
+#panel .mf-load small.gain{color:#8edcc0}
+#panel .mf-load small.loss{color:#ff9987}
+#panel .mf-manifest+.mf-manifest{border-top:1px solid #40525c}
+#panel .mf-routes .ico{margin-right:7px}
+#panel .mf-scroll{overflow:auto;scrollbar-width:thin;padding:0 12px 8px}
+#panel .mf-list .mf-scroll{padding:0}
+#panel .mf-grid :is(.mf-head,.mf-line){display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:27px}
+#panel .mf-grid .mf-head{background:#1d3442;border-bottom:1px solid #40535c;padding:5px 12px;min-height:39px;color:var(--gold)}
+#panel .mf-grid small{display:block;font-size:12px;margin:0;line-height:1.3;color:#afc2cc}
+#panel .mf-grid button{font-size:12px;min-height:27px;padding:4px 8px}
+#panel .mf-grid .mf-choice{display:block;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid #344752;border-radius:0;padding:7px 12px;font-size:13px}
+#panel .mf-choice .mf-line{min-height:22px}
+#panel .mf-choice:hover{background:#1c313c}
+#panel .mf-grid [aria-pressed=true]{background:#243c48;box-shadow:inset 3px 0 var(--gold)}
+#panel .mf-choice[aria-pressed=true] strong{color:var(--gold)}
+#panel .mf-cost,#panel .mf-cost span{display:inline-flex;align-items:center;gap:3px}
+#panel .mf-cost{gap:7px}
+#panel .mf-grid .ico{width:15px;height:15px;margin:0;vertical-align:middle}
+#panel .mf-row{display:grid;grid-template-columns:1fr 18% 22%;align-items:center;text-align:right;border-bottom:1px solid #30434f;min-height:32px}
+#panel .mf-row>:first-child{text-align:left}
+#panel .mf-grid details{margin:6px 0;padding:7px 0;border-top:1px solid #30434f}
+#panel .mf-grid summary{cursor:pointer;color:var(--gold)}
+#panel .mf-grid form{margin:8px 0}
 /* Trade workspace */
 #panel[data-current="Trade"] #town-window .panel-body{padding:0;scrollbar-gutter:auto}
 #panel .trade-workspace{font-variant-numeric:tabular-nums;font-size:13px}
@@ -824,21 +867,22 @@ details[open] summary:before{transform:rotate(90deg)}
 #panel .trade-modes{display:flex;border-bottom:1px solid #394954}
 #panel #export-route .trade-modes button{flex:1;border:none;border-radius:0;color:#bacad4;padding:9px 2px;background:none;min-height:37px}
 #panel #export-route .trade-modes button[aria-pressed=true]{background:#223641;color:var(--gold);box-shadow:inset 0 -2px var(--gold)}
-#panel .trade-inner{padding:9px 16px}
+#panel .trade-inner{padding:5px 16px}
 #panel #export-route #trade-hint:not([hidden]){display:block;font-size:14px;line-height:1.5;padding:10px}
 #panel .trade-path strong{color:var(--gold);font:16px Georgia}
 #panel #export-route #swap-towns,#panel #export-route #max-load{padding:0;min-height:0;border:0;background:none;height:auto;width:auto;flex:0 0 auto;font-size:19px}
 #panel #export-route #max-load{float:right;font-size:12px}
-#panel #export-route label{display:block;font-size:12px;line-height:17px;margin:5px 0}
+#panel #export-route label{display:block;font-size:12px;line-height:17px;margin:3px 0}
 #panel #export-route :is(select,input):not([hidden]):not([type=hidden]){display:block;min-height:32px;height:32px;padding:3px 7px;margin:3px 0 0;width:100%;font-size:14px}
 #panel .trade-inputs{display:grid;grid-template-columns:1.2fr 1fr;gap:10px}
-#panel .trade-editor .trade-label{color:var(--muted);min-height:26px}
+#panel .trade-editor .trade-label{color:var(--muted);min-height:23px}
 #panel .trade-label b{color:#f2e9d8;font-weight:500}
 #panel .trade-save{display:flex;gap:5px;margin-top:4px}
 #panel .trade-save button.primary{flex:1}
+#panel .trade-workspace:has(#export-balance:not([hidden]):not(:empty)) button.transfer-grid{min-height:22px;height:22px}
 #panel .trade-compare{border-top:1px solid #53636a}
 #panel .trade-workspace .transfer-grid{display:grid;grid-template-columns:24% 13% 26% 13% 24%;align-items:center;text-align:center}
-#panel .transfer-head{height:50px;background:#1d3442;border-bottom:1px solid #40535c}
+#panel .trade-workspace .transfer-head{height:44px;background:#1d3442;border-bottom:1px solid #40535c}
 #panel .transfer-head>div{display:grid;min-width:0;gap:3px}
 #panel .transfer-head>div:nth-child(2){grid-column:span 3}
 #panel .transfer-head strong{font:bold 15px Georgia;color:#fff0d7}
@@ -877,3 +921,27 @@ details[open] summary:before{transform:rotate(90deg)}
 #panel .trade-workspace button.transfer-grid:has(.trade-periods span + span){height:auto}
 #panel .trade-periods span{display:block;line-height:18px}
 #panel .trade-periods{min-width:0;overflow-wrap:anywhere}
+
+/* Military recruitment */
+#panel .recruit-catalog nav{padding:0;gap:0}
+#panel .recruit-catalog nav button{margin:0;border:0;border-radius:0;font:600 13px "Segoe UI";padding:11px;color:#abc1cc;background:transparent}
+#panel .recruit-catalog nav [aria-pressed=true]{background:#213744;box-shadow:inset 0 -2px var(--gold);color:var(--gold)}
+#panel .recruit-layout :is(.recruit-card,.training-slot,.training-choice){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;background:none;border:0;border-bottom:1px solid #314753;padding:7px 5px;margin:0;border-radius:0;font:14px "Segoe UI",sans-serif}
+#panel .recruit-layout :is(.training-choice,.recruit-card):is(:hover,:focus-within){background:#203946}
+#panel .training-choice form{margin:0;padding:0;border:0}
+#panel .training-choice button,#panel .recruit-layout .recruit-card>form button{width:68px;margin:0;padding:5px;height:auto;font:600 12px "Segoe UI"}
+#panel .train-title{display:flex;justify-content:space-between;gap:6px;align-items:center;font-weight:600}
+#panel .train-title span{font-size:12px;color:#acc0cc;font-weight:400}
+#panel .limited .train-title{color:#9eb2bd}
+#panel .train-bill{display:inline-flex;align-items:center;gap:4px 10px;flex-wrap:wrap;font:12px "Segoe UI";color:#d4e0e4}
+#panel .train-bill>span{display:inline-flex;align-items:center;gap:3px}
+#panel .training-choice .train-bill{margin-top:3px}
+#panel :is(.recruit-layout,.recruit-tip) .ico{width:15px;height:15px;margin:0;vertical-align:middle;color:var(--gold)}
+#panel :is(.recruit-layout,.recruit-tip) .loss,#panel .recruit-layout .loss :is(.ico,.train-bill){color:#ff9986}
+#panel .recruit-tip .work-line{margin-top:4px}
+#panel .recruit-tip .train-bill{justify-content:flex-end}
+#panel .recruit-layout .recruit-card summary{font:600 14px "Segoe UI"}
+#panel .recruit-layout .training-slot progress{height:6px;margin:5px 0}
+@media(max-width:1100px){
+ #panel .recruit-layout .training-slot{grid-template-columns:1fr;gap:5px}
+}

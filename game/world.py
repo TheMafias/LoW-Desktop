@@ -66,6 +66,8 @@ def migration_lanes(provinces, turn=None):
     places = {p["id"]:p for p in provinces}
     pairs = set()
     for route in db.player_trade_routes.find({"by_sea":True}):
+        if route.get("paired") and not route.get("fleet_id"):
+            continue
         origin = route["from"]
         if places.get(origin,{}).get("house")==route["house_name"]:
             pairs.add((origin,route["to"]))

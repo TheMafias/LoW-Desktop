@@ -170,7 +170,7 @@ def blockaded(trip, places, coast, logistics=None):
     return False
 
 
-def save_order(origin, house, target, resource, amount, *, once=False, route_id=None, by_sea=False):
+def save_order(origin, house, target, resource, amount, *, once=False, route_id=None, by_sea=False, fleet_id=None):
     """Caller owns the campaign transaction and has verified the source town."""
     places = {p["id"]: p for p in db.province_details.find()}
     if resource not in load_schema_defaults()["resources"]:
@@ -185,6 +185,8 @@ def save_order(origin, house, target, resource, amount, *, once=False, route_id=
             or not direct(places[origin],places[target],resource,wars[None])):
         raise ValueError("Destination unavailable under current commercial policies.")
     path=road(places,graph,sea,origin,target,wars)
+    if fleet_id and (once or not by_sea):
+        raise ValueError("Merchant fleets require a recurring sea route.")
     if by_sea:
         shipment = sea_cargo(places, naval.coastline(), origin, target, resource, amount,
                              naval.reservations() if once else Counter())
@@ -214,9 +216,15 @@ def save_order(origin, house, target, resource, amount, *, once=False, route_id=
         if existing.get("fleet_id") or existing.get("per_voyage"):
             raise ValueError("Manage this per-voyage route from Merchant Fleets.")
         db.player_trade_routes.update_one(query, fields)
-        return "Route updated for the next round trip."
-    db.player_trade_routes.insert_one(fields)
-    return "Route saved for the next round trip."
+        message = "Route updated for the next round trip."
+    else:
+        route_id = db.player_trade_routes.insert_one(fields)
+        message = "Route saved for the next round trip."
+    if fleet_id:
+        from game.merchant_fleets import order
+        return order(origin, house, dict(operation="existing_route", fleet_id=fleet_id,
+                                         player_route_id=route_id))
+    return message
 
 
 def freight_plan(market=None, *, commit=False, logistics=None, departures=None, arrivals=None):
@@ -295,8 +303,7 @@ def freight_plan(market=None, *, commit=False, logistics=None, departures=None, 
                 escort=sum(f["count"] for f in coast.state["fleets"] if f["position"]==source)
                 blocks=waters.known_guards(coast,trip["sender"],escort,trip["path"][trip["step"]:trip["step"]+2])
                 pos=trip["path"][trip["step"]]
-                start=coast.get(source) if pos==source else pos
-                route=waters.paths(coast.nodes,start,blocks).get(coast.get(target)) if start in coast.nodes and start not in blocks else None
+                route=waters.route(coast,pos,target,blocks)
                 if not route:
                     if commit:
                         for key in trip["path"][trip["step"]:trip["step"]+2]:

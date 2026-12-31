@@ -33,8 +33,7 @@ class Shipping:
             escort = sum(f["count"] for f in self.coast.state.get("fleets", [])
                          if f["position"] == src and f["owner"] == owner)
             blocks = waters.known_guards(self.coast, owner, escort)
-            start, end = self.coast[src], self.coast[dst]
-            route = None if start in blocks else waters.paths(self.coast.nodes, start, blocks).get(end)
+            route = waters.route(self.coast, src, dst, blocks)
             self.routes[src, dst] = [src] + route + [dst] if route else []
         return self.routes[src, dst]
 
@@ -89,10 +88,7 @@ def advance(field, trip, commit):
     if here in blocked or path[step+1] in blocked:
         blocked = waters.known_guards(coast,owner,escort,path[step:step+2])
         # Hold at a blockade unless a clear detour exists.
-        start = coast.get(here, here)
-        end = coast.get(port)
-        route = (waters.paths(coast.nodes, start, blocked).get(end)
-                 if start in coast.nodes and start not in blocked else None)
+        route = waters.route(coast, here, port, blocked)
         if not route:
             return
         path = path[:step] + ([here] if here in coast else []) + route + [port]

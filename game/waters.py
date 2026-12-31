@@ -158,9 +158,73 @@ def chart(world,seed):
     return rows
 
 
+def sea_center(poly):
+    # Area centroid, independent of coastline vertex density.
+    xy=[(p["x"],p["y"]) for p in poly]
+    edges=list(zip(xy,xy[1:]+xy[:1]))
+    area=cx=cy=0
+    for (x,y),(u,v) in edges:
+        cross=x*v-u*y
+        area+=cross
+        cx+=(x+u)*cross
+        cy+=(y+v)*cross
+    if not area:
+        return poly[0]
+    cx/=3*area
+    cy/=3*area
+    # A crescent's centroid can be on land. Use an interior span instead.
+    def spans(level):
+        hits=sorted(x+(level-y)*(u-x)/(v-y) for (x,y),(u,v) in edges
+                    if (y>level)!=(v>level))
+        return zip(hits[::2],hits[1::2])
+    if not any(a<cx<b for a,b in spans(cy)):
+        levels=sorted({y for x,y in xy})
+        _,cx,cy=max((b-a,(a+b)/2,h) for lo,hi in zip(levels,levels[1:])
+                    for h in [(lo+hi)/2] for a,b in spans(h))
+    return dict(x=cx,y=cy)
+
+
+def prepare_chart(state,links=()):
+    nodes=state["nodes"]
+    shores={pid:[sid] for pid,sid in state["ports"].items()}
+    for sid,node in nodes.items():
+        for pid in node["homes"]:
+            if pid in shores and sid not in shores[pid]:
+                shores[pid].append(sid)
+    for pid,sid in links:
+        if pid in shores and sid in nodes and sid not in shores[pid]:
+            shores[pid].append(sid)
+    state["access"]=shores
+    for node in nodes.values():
+        node["point"]=sea_center(node["polygon"])
+        node["homes"]=list(node["homes"])
+    for pid,seas in shores.items():
+        for sid in seas:
+            node=nodes[sid]
+            if pid not in node["homes"]:
+                node["homes"].append(pid)
+            if not node.get("home"):
+                node["home"]=pid
+
+
+def access(state,pid):
+    # Primary berth first for equal-length routes. A vessel at sea has one start.
+    return tuple(state.get("access",{}).get(pid, (state.get("ports",{}).get(pid,pid),)))
+
+
+def to_port(state,routes,pid):
+    return min((routes[s] for s in access(state,pid) if s in routes),key=len,default=None)
+
+
+def route(coast,origin,target,blocked=()):
+    routes=paths(coast.nodes,access(coast.state,origin),blocked)
+    return to_port(coast.state,routes,target)
+
+
 def paths(nodes,start,blocked=()):
-    found={start:[start]}
-    queue=deque([start])
+    starts=(start,) if isinstance(start,str) else start
+    found={s:[s] for s in starts if s in nodes and s not in blocked}
+    queue=deque(found)
     while queue:
         key=queue.popleft()
         for neighbor in nodes[key]["neighbors"]:
@@ -188,6 +252,17 @@ def initialize():
     from game.naval import perimeter
     previous=get()
     if previous.get("chart_version")==2:
+        if "access" not in previous:
+            links=[]
+            if "sea-0" in previous["nodes"]:
+                from game.two_mass import shore_links
+                links=shore_links()
+            elif "sea-0-0" in previous["nodes"]:
+                from game.sound import geography
+                shores=geography()[1]["access"]
+                links=((p,s) for p,seas in shores.items() for s in seas)
+            prepare_chart(previous,links)
+            save(previous)
         return
     world=db.map_data.find_one({"name":"map"}) or {}
     rows=chart(world,(db.campaign.find_one() or {}).get("weather_seed",0))
@@ -236,6 +311,7 @@ def initialize():
         if pos in nodes:
             path=[a]+paths(nodes,pos)[target]+[b]
             db.caravans.update_one({"_id":t["_id"]},dict(path=path,step=int(old!=a)))
+    prepare_chart(state)
     synchronize(state,{p["id"]:p for p in db.province_details.find()})
     db.maritime.update_one({"_id":"ocean"},state,upsert=True)
 
@@ -366,19 +442,31 @@ def harvest(node,boats):
 
 
 def navigate(state,places,commit=False):
+    from game.storage import tick_cache
     nodes=state["nodes"]
+    # Only topology and blocked nodes affect BFS. Preserve neighbor order for ties.
+    topology = tuple((k, tuple(node["neighbors"])) for k,node in nodes.items())
+    paths_by_start = tick_cache("ocean_paths").setdefault(topology, {})
+    def routes_from(start, blocked=()):
+        key = start, frozenset(blocked)
+        if key not in paths_by_start:
+            paths_by_start[key] = paths(nodes, start, blocked)
+        return paths_by_start[key]
+
     turn=db.campaign.find_one()["turn"]+WEEK
     for node in nodes.values():
         node["food"]=min(RULES["reserve"],node["food"]+regeneration(node))
     speed=RULES["speed"]
     for f in state["fleets"]:
         home=f["home"]
-        coast=state["ports"][home]
         pos=f["position"]
         goal=f["target"]
         if not goal or f["blockade"] or pos==goal:
             continue
-        path=paths(nodes,coast if pos==home else pos)[coast if goal==home else goal]
+        options=routes_from(access(state,home) if pos==home else pos)
+        path=to_port(state,options,goal)
+        if not path:
+            continue
         path=([home] if pos==home else [])+path+([home] if goal==home else [])
         f["position"]=path[min(speed,len(path)-1)]
         if goal==f["position"]:
@@ -395,7 +483,7 @@ def navigate(state,places,commit=False):
         if home not in routes:
             escort=sum(f["count"] for f in state["fleets"] if f["position"]==home)
             blocks=guards(state,owner,escort)
-            routes[home]=(blocks,paths(nodes,coast,blocks) if coast not in blocks else {})
+            routes[home]=(blocks,routes_from(access(state,home),blocks))
         blocks,inbound=routes[home]
         if pos in blocks or not inbound:
             if commit:
@@ -417,7 +505,7 @@ def navigate(state,places,commit=False):
             continue
         if pos==home and (places[home].get("siege") or places[home].get("occupation")):
             continue
-        outbound=paths(nodes,pos,blocks) if pos!=home else {k:[home]+p for k,p in inbound.items()}
+        outbound=routes_from(pos,blocks) if pos!=home else {k:[home]+p for k,p in inbound.items()}
         target=b["manual"] or b["target"]
         if not b["manual"] and (target not in outbound or pos==target and
                 nodes[pos]["food"]<min(RULES["catch"],RULES["cargo"]-b["cargo"])*competition[pos]):

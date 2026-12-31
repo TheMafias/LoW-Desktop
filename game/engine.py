@@ -1,5 +1,7 @@
 import datetime
 import logging
+import gc
+from contextlib import contextmanager
 from game.dynasty import advance_families
 from game.crown import review_crown
 from game.fealty import council as feudal_council
@@ -611,7 +613,22 @@ def annual_report(year):
     return message
 
 
-def run_tick_job(job_id, selected, requested_by=None, *, day=None):
+@contextmanager
+def _tick_collection():
+    # Forecasts build many short-lived containers. Let more of them expire
+    # by reference counting before scanning them for cycles. Keep GC enabled.
+    previous = gc.get_threshold()
+    if previous[0] == 0 or previous[0] >= 50000:
+        yield
+        return
+    gc.set_threshold(50000, *previous[1:])
+    try:
+        yield
+    finally:
+        gc.set_threshold(*previous)
+
+
+def run_tick_job(job_id, selected, requested_by=None, *, day=None, defer_news=None):
     start_time = datetime.datetime.utcnow()
     db.tick_jobs.update_one(
         {"_id": job_id},
@@ -646,13 +663,16 @@ def run_tick_job(job_id, selected, requested_by=None, *, day=None):
         news.append(f"{season(day)} begins")
         news_categories.append("realm")
     try:
-        with db.transaction(), tick_snapshots(), weekly_roads(), weekly_economy(), roundtrip.weekly():
+        with db.transaction(), _tick_collection(), tick_snapshots(), weekly_roads(), weekly_economy(), roundtrip.weekly():
             for key, label in order:
                 if key not in selected:
                     continue
                 if key in ("replies", "council") and day:
                     if key == "replies":
                         from game.envoys import review as envoys
+                        from game import ultimatums, war_aims
+                        events.extend(ultimatums.review((day-EPOCH).days))
+                        events.extend(war_aims.review((day-EPOCH).days))
                         events.extend(envoys((day-EPOCH).days))
                     if key == "council":
                         events.extend(tagged(collect_tribute((day - EPOCH).days), "diplomacy"))
@@ -787,7 +807,7 @@ def run_tick_job(job_id, selected, requested_by=None, *, day=None):
                     raise ValueError("This week was already processed")
                 db.campaign.update_one({"_id": "info"}, {"turn": campaign["turn"] + WEEK})
                 ids = publish(events + [("alert", text, None) for text in alerts]
-                        + [("news", text, None, cat) for text, cat in zip(news, news_categories)], campaign["turn"] + WEEK) or []
+                        + [("news", text, None, cat) for text, cat in zip(news, news_categories)], campaign["turn"] + WEEK, defer=defer_news) or []
                 popup_ids = (ids[len(events):len(events)+len(alerts)]
                              + [ids[i] for i, e in enumerate(events) if e[0] == "alert"]
                              + ids[len(events)+len(alerts):])

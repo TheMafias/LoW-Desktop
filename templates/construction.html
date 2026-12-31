@@ -1,80 +1,145 @@
+{% set symbols={'housing':'dynasty','sawmill':'Planks','stonemill':'Slabs','forge':'Metal','smith':'Tools','farm':'Food','forester':'Wood','stable':'Mounts','hunter_lodge':'Luxuries','mine':'Metal Ore','gold_mine':'Precious Ore','quarry':'Stone','barracks':'military','port':'trade','road':'focus'} %}
 {% set level=focus.get('walls',0) %}
-{% macro wall_card() %}
-<details class="building wall-card">
-<summary><span>{{ walls[level][0] if level else walls[1][0] }}
-<em>{% if level %}0 workers · {{ costs(wall_maintenance[level]) }} / wk{% else %}Town defenses{% endif %}{% if focus.wall_work %} · {{ focus.wall_work }}w left{% endif %}</em></span></summary>
-{% with p=focus %}{% include 'fortress.html' %}{% endwith %}
-</details>
+{% set show_defenses=(level or focus.wall_work) and not focus.siege %}
+{% set wall_available=not (level or focus.wall_work or focus.siege) %}
+{% set pending=queue|selectattr('province_id','defined')|selectattr('province_id','equalto',focus.id)|selectattr('command_type','in',['build_start','build_upgrade','build_dismantle'])|list %}
+{% set reserved=pending|map(attribute='payload.building_name')|list %}
+{% set active_work=existing|rejectattr('status','equalto','finished')|list %}
+{% set count=active_work|length + pending|length + (1 if focus.wall_work else 0) %}
+{% macro command(kind,name) %}
+{{ order(kind) }}<input type="hidden" name="building_name" value="{{ name }}">
+{% endmacro %}
+{% macro cost(label,items) %}
+<div class="work-line"><span>{{ label }}</span><b>{{ costs(items)|title if items else 'None' }}</b></div>
+{% endmacro %}
+{% macro facts(spec,planned=false) %}
+<strong>{{ spec.name }}</strong>
+<div class="work-output">{{ building_yield(spec) }}</div>
+{% if planned %}
+<div class="work-line"><span>Build time</span><b>{{ spec.building_time_ticks }} weeks</b></div>
+{{ cost('Build / week',spec.building_cost_per_tick) }}
+{% endif %}
+{{ cost('Upkeep / week',spec.upkeep) }}
+<div class="work-line"><span>Workers</span><b class="{{ 'loss' if planned and spec.workforce_required>spare }}">{{ number(spec.get('workforce_required',0)) }}</b></div>
+{% if planned and spec.workforce_required>spare %}<small class="loss">Not enough workers for full staffing</small>{% endif %}
+{% if spec['class']=='road' and planned %}<div class="work-line"><span>Enter {{ focus.terrain }}</span><b>{{ focus.entry_cost }} &rarr; {{ focus.entry_cost-1 }} weeks</b></div>{% endif %}
+{% endmacro %}
+{% macro wall_row(new=false) %}
+{% set next=walls[level+1] if level+1 < walls|length else none %}
+<div class="building work-row">
+<span class="work-name" tabindex="0" aria-describedby="flow-wall">{{ icon('realm') }}{{ walls[level][0] if level else walls[1][0] }}</span>
+<span>0</span>
+{% if focus.wall_work %}<span class="work-status">{{ focus.wall_work }}w left</span>
+{% elif next and not focus.occupation %}
+<form method="post" action="/api/fortress/{{ focus.id }}"><button name="action" value="build" aria-describedby="flow-wall">{{ 'Build' if new else 'Upgrade' }}</button></form>
+{% else %}<span class="work-max">Max</span>{% endif %}
+<div class="flow-tip work-tip" id="flow-wall" role="tooltip" hidden>
+{% if level %}<strong>{{ walls[level][0] }}</strong>
+<div class="work-line"><span>Condition</span><b>{{ focus.get('wall_condition',100)|round(2) }}%</b></div>
+<div class="work-line"><span>Ranged defense</span><b>+{{ wall_bonus(focus,true)|round(2) }}%</b></div>
+{{ cost('Upkeep / week',wall_maintenance[level]) }}{% endif %}
+{% if next %}<strong>{{ next[0] }}</strong>
+<div class="work-line"><span>Defense</span><b>+{{ wall_defense[level+1] }}%</b></div>
+<div class="work-line"><span>Build time</span><b>{{ focus.wall_work or next[3] }} weeks</b></div>
+{{ cost('Build / week',wall_cost[level+1]) }}
+{% if not focus.wall_work %}{% with project=next[0], weeks=next[3], changes=build_changes(wall_cost[level+1],next[3]) %}{% include 'build_changes.html' %}{% endwith %}{% endif %}
+<small>Work pauses if weekly materials are unavailable.</small>{% endif %}
+</div></div>
 {% endmacro %}
 {% if flows.unmet_upkeep %}
-<details class="building"><summary>District upkeep shortage · {{ costs(flows.unmet_upkeep) }}</summary>
-{% for good,ratio in flows.operation.items() %}
-<small>{{ good }} · {{ flows.fallback.get(good) or ((ratio*100)|round|int|string ~ '% funded') }}</small>
-{% endfor %}
-<small>Unpaid upkeep reduces output this week. Missed costs do not accumulate.</small></details>
+<div class="upkeep-alert loss" tabindex="0" aria-describedby="flow-shortfall">Upkeep shortage &middot; {{ costs(flows.unmet_upkeep) }}</div>
+<div class="flow-tip" id="flow-shortfall" role="tooltip" hidden>
+{% for good,ratio in flows.operation.items() %}<small>{{ good }} &middot; {{ flows.fallback.get(good) or ((ratio*100)|round|int|string ~ '% funded') }}</small>{% endfor %}
+<small>Unpaid upkeep reduces output this week. Missed costs do not accumulate.</small></div>
 {% endif %}
 <div class="build-columns">
 <section class="upgrade-column">
-<h2>Upgrade</h2>
+<div class="work-title"><strong>Buildings</strong><small>{{ existing|length + (1 if show_defenses else 0) }} total</small></div>
+<div class="work-head"><span>Building</span><span>Workers</span><span>Action</span></div>
 <div class="build-list">
-{% set show_defenses=(level or focus.wall_work) and not focus.siege %}
 {% for b in existing %}
-{% if show_defenses and loop.index0==wall_position %}{{ wall_card() }}{% endif %}
+{% if show_defenses and loop.index0==wall_position %}{{ wall_row() }}{% endif %}
 {% set spec=catalog.get(b.name,{}) %}
-<details class="building" data-building="{{ b.name }}"><summary><span>{{ b.name }}
-<em>{{ number(spec.get('workforce_required',0)) }} workers · {{ costs(spec.upkeep)|title ~ ' / wk' if spec.upkeep else 'No upkeep' }}</em>
-{% if b.status!='finished' %}<em class="work-state">{{ b.status|title }} · {{ b.remaining_ticks|default('?') }}w · {{ 'Waiting' if flows.funding.get(b.name) else b.priority|default('Normal') }}</em>{% endif %}</span>
-{% if b.status=='finished' and not b.upgrade %}<small>Max</small>{% endif %}</summary>
-{{ building_info(catalog.get(b.name)) }}
-{% if catalog[b.name].get('class')=='port' and focus.port %}<button data-panel="military" data-province="{{ focus.id }}" data-tab="Port">Open shipyard →</button>{% endif %}
-{% if b.status in ('construction','upgrading') %}
-<form class="inline" method="post" action="{{ origin }}">{{ order('priority') }}<input type="hidden" name="building_name" value="{{ b.name }}">
-<label>Priority<select name="priority">{% for level in ['Critical','High','Normal','Paused'] %}<option {{ 'selected' if b.priority|default('Normal')==level }}>{{ level }}</option>{% endfor %}</select></label><button>Apply</button></form>
-{% if b.priority=='Paused' %}<small>Paused by you · No materials spent</small>{% endif %}{% endif %}
-{% if flows.funding.get(b.name) %}<p class="loss">Waiting · Need {% for good,n in flows.funding[b.name].items() %}{{ number(n) }} more {{ good }}{{ ' · ' if not loop.last }}{% endfor %}</p><small>No materials spent. Work resumes automatically when fully supplied.</small>{% endif %}
-{% if b.status!='finished' %}<small>{{ b.status|title }} · {{ b.remaining_ticks ~ ' weeks left' if b.remaining_ticks is defined else 'Started' }}</small>
-{% elif b.upgrade %}<form method="post" action="{{ origin }}">{{ order('build_upgrade') }}<input type="hidden" name="building_name" value="{{ b.name }}">
-<h2>After upgrade</h2>{{ building_info(b.upgrade) }}
-<small>Upgrade cost · {{ costs(b.upgrade.building_cost_per_tick) }} per week</small>
-<small class="{{ 'loss' if b.added_jobs>spare }}">{{ number(b.added_jobs) }} additional jobs</small><button class="upgrade-preview" aria-describedby="flow-upgrade-{{ loop.index }}">Upgrade · {{ b.upgrade.building_time_ticks }} weeks</button>
-<div id="flow-upgrade-{{ loop.index }}" class="flow-tip upgrade-tip" {% if b.lazy_preview %}data-preview="{{ b.name }}"{% endif %} role="tooltip" hidden>
-{% if b.lazy_preview %}Loading forecast...{% else %}{% include 'upgrade_tip.html' %}{% endif %}
-</div></form>{% else %}<p>Fully upgraded.</p>{% endif %}
-{% if b.status=='finished' %}
-<form method="post" action="{{ origin }}" title="Deconstruct {{ b.name }}? It will stop operating when the order starts. No materials will be returned.">
-{{ order('build_dismantle') }}<input type="hidden" name="building_name" value="{{ b.name }}">
-<button class="danger">Deconstruct · {{ b.demolition }} week{{ 's' if b.demolition!=1 }} · No refund</button>
-</form>{% endif %}</details>
-{% else %}{% if not show_defenses %}<p>No structures yet.</p>{% endif %}{% endfor %}
-{% if show_defenses and wall_position==existing|length %}{{ wall_card() }}{% endif %}
+<div class="building work-row" data-building="{{ b.name }}">
+<span class="work-name" tabindex="0" aria-describedby="flow-current-{{ loop.index }}">{{ icon(symbols.get(spec.get('class'),'build')) }}{{ b.name }}</span>
+<span>{{ number(spec.get('workforce_required',0)) }}</span>
+<div class="flow-tip work-tip" id="flow-current-{{ loop.index }}" role="tooltip" hidden>{% if spec %}{{ facts(spec) }}{% else %}{{ b.name }}{% endif %}</div>
+{% if b.name in reserved %}<span class="work-status">Queued</span>
+{% elif b.status!='finished' %}<span class="work-status {{ 'loss' if flows.funding.get(b.name) }}">{{ 'Paused' if b.priority=='Paused' else 'Waiting' if flows.funding.get(b.name) else 'Building' if b.status=='construction' else 'Removing' if b.status=='dismantling' else 'Upgrading' }}</span>
+{% else %}
+{% if b.upgrade %}
+<form method="post" action="{{ origin }}">{{ command('build_upgrade',b.name) }}
+<button class="upgrade-preview" aria-describedby="flow-upgrade-{{ loop.index }}" aria-label="Upgrade {{ b.name }}">Upgrade</button>
+</form>
+<div id="flow-upgrade-{{ loop.index }}" class="flow-tip upgrade-tip work-tip" {% if b.lazy_preview %}data-preview="{{ b.name }}"{% endif %} role="tooltip" hidden>
+<strong>{{ b.upgrade.name }} <span>{{ b.upgrade.building_time_ticks }} weeks</span></strong>
+<div class="work-output">{{ building_yield(b.upgrade) }}</div>
+{{ cost('Build / week',b.upgrade.building_cost_per_tick) }}
+{{ cost('Upkeep / week',b.upgrade.upkeep) }}
+<div class="work-line"><span>Additional jobs</span><b class="{{ 'loss' if b.added_jobs>spare }}">{{ number(b.added_jobs) }}</b></div>
+<div class="work-forecast">{% if b.lazy_preview %}Loading forecast...{% else %}{% include 'upgrade_tip.html' %}{% endif %}</div>
+</div>
+{% else %}<span class="work-max">Max</span>{% endif %}
+<form method="post" action="{{ origin }}" data-demolish="Deconstruct {{ b.name }}? Work takes {{ b.demolition }} week{{ 's' if b.demolition!=1 }}. The building stops operating when work starts. No materials will be returned.">
+{{ command('build_dismantle',b.name) }}<button class="work-remove" aria-label="Deconstruct {{ b.name }}" title="Deconstruct &middot; {{ b.demolition }}w &middot; No refund">&times;</button></form>
+{% endif %}
+{% if spec.get('class')=='port' and focus.port %}<button class="work-shipyard" data-panel="military" data-province="{{ focus.id }}" data-tab="Port">Open shipyard &rarr;</button>{% endif %}
+</div>
+{% else %}{% if not show_defenses %}<p class="build-empty">No structures yet.</p>{% endif %}{% endfor %}
+{% if show_defenses and wall_position==existing|length %}{{ wall_row() }}{% endif %}
 </div>
 </section>
 <section class="new-column">
-<h2>Build</h2>
+<div class="work-title"><strong>New construction</strong><small>{{ available|length + (1 if wall_available else 0) }} options</small></div>
 <nav class="build-categories" aria-label="Building categories">
 {% for group in build_groups %}<button data-show="{{ group }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ group }}</button>{% endfor %}
 </nav>
+<div class="build-list">
 {% for group,classes in build_groups.items() %}
-<div class="build-list" data-section="{{ group }}" {% if not loop.first %}hidden{% endif %}>
-{% set show_wall=group=='Military' and not (level or focus.wall_work or focus.siege) %}
+<div data-section="{{ group }}" {% if not loop.first %}hidden{% endif %}>
+{% set show_wall=group=='Military' and wall_available %}
 {% for b in available if b['class'] in classes %}
-<details class="building" data-building="{{ b.name }}" {% if group=='Roads' %}open{% endif %}>
-<summary><span>{{ b.name }}<em>{{ number(b.workforce_required) }} workers · {{ b.building_time_ticks }} weeks</em></span></summary>
-{% if group=='Roads' %}
-<div class="line">Time to enter · {{ focus.terrain }}<b>{{ focus.entry_cost }} → {{ focus.entry_cost-1 }} weeks</b></div>
-<small>Build / week · {{ costs(b.building_cost_per_tick) }}</small>
-<small>Upkeep / week · {{ costs(b.upkeep) }}</small>
-<small>All land borders · Enemies benefit too.</small>
-{% if b.workforce_required>spare %}<small class="loss">Not enough workers for full staffing</small>{% endif %}
-{% else %}
-{{ building_info(b) }}
-<small>Construction · {{ costs(b.building_cost_per_tick) }} per week for {{ b.building_time_ticks }} weeks</small>
-<small class="{{ 'loss' if b.workforce_required>spare }}">{{ number(b.workforce_required) }} jobs{% if b.workforce_required>spare %} · Not enough workers for full output{% endif %}</small>
+<div class="building work-row" data-building="{{ b.name }}">
+<span class="work-name" tabindex="0" aria-describedby="flow-new-{{ b['class'] }}">{{ icon(symbols.get(b['class'],'build')) }}{{ b.name }}</span>
+<span>{{ b.building_time_ticks }}w</span>
+{% if b.name in reserved %}<span class="work-status">Queued</span>{% else %}
+<form action="{{ origin }}" method="post">{{ command('build_start',b.name) }}<button aria-describedby="flow-new-{{ b['class'] }}" aria-label="Build {{ b.name }}">Build</button></form>
 {% endif %}
-<form action="{{ origin }}" method="post">{{ order('build_start') }}<button {% if group=='Roads' %}class="primary"{% endif %} name="building_name" value="{{ b.name }}">Build · {{ b.building_time_ticks }} weeks</button></form></details>
+<span class="work-state">{% for good,n in b.building_cost_per_tick.items() %}
+{% set label=good|replace('_',' ')|title %}<span{% if (focus.stockpiles or {}).get(label,0)<n %} class="loss"{% endif %}>{{ number(n) }} {{ label }}</span>{% if not loop.last %} &middot; {% endif %}{% endfor %} / week</span>
+<div class="flow-tip work-tip" id="flow-new-{{ b['class'] }}" role="tooltip" hidden>{{ facts(b,true) }}
+{% with project=b.name, weeks=b.building_time_ticks, changes=build_changes(b.building_cost_per_tick,b.building_time_ticks) %}{% include 'build_changes.html' %}{% endwith %}</div>
+</div>
 {% else %}{% if not show_wall %}<p class="build-empty">No new {{ group|lower }} buildings available.</p>{% endif %}{% endfor %}
-{% if show_wall %}{{ wall_card() }}{% endif %}
+{% if show_wall %}{{ wall_row(true) }}{% endif %}
 </div>
 {% endfor %}
+</div>
+</section>
+<section class="work-queue">
+<div class="work-title"><strong>Construction queue</strong><small>{{ count }} project{{ 's' if count!=1 }}</small></div>
+<div class="build-list">
+{% for o in pending|reverse %}
+<div class="queue-item">
+<div class="work-line"><b>{{ o.payload.building_name }}</b><form method="post" action="{{ url_for('map_routes.cancel_command',command_id=o._id) }}"><button>Cancel</button></form></div>
+<small>{{ {'build_start':'Build','build_upgrade':'Upgrade','build_dismantle':'Deconstruct'}[o.command_type] }} &middot; Queued for next week</small>
+</div>
+{% endfor %}
+{% if focus.wall_work %}<div class="queue-item"><div class="work-line"><b>{{ walls[level+1][0] }}</b>{{ focus.wall_work }}w left</div>
+<small>Fortification{% if not focus.wall_funded and not focus.prepaid_wall %} &middot; Needs {{ costs(wall_cost[level+1]) }} / week{% endif %}</small></div>{% endif %}
+{% for b in active_work %}
+{% set project=b.upgrade if b.status=='upgrading' and b.upgrade else catalog.get(b.name,{}) %}
+{% set weeks=b.get('remaining_ticks', b.demolition if b.status=='dismantling' else project.get('building_time_ticks',1)) %}
+<div class="queue-item">
+<div class="work-line"><b>{{ project.get('name',b.name) }}</b>{{ weeks }}w left</div>
+<small>{{ b.status|title }}{% if b.priority=='Paused' %} &middot; Paused{% elif flows.funding.get(b.name) %} &middot; <span class="loss">Short {{ costs(flows.funding[b.name])|title }}</span>{% elif b.status=='dismantling' %} &middot; No refund{% endif %}</small>
+{% if b.status in ('construction','upgrading') %}
+<form method="post" action="{{ origin }}">{{ command('priority',b.name) }}
+<label>Priority<select name="priority">{% for option in ['Critical','High','Normal','Paused'] %}<option {{ 'selected' if b.priority|default('Normal')==option }}>{{ option }}</option>{% endfor %}</select></label><button>Apply</button></form>
+{% endif %}
+</div>
+{% endfor %}
+{% if not count %}<p class="build-empty">No construction queued.</p>{% endif %}
+</div>
 </section>
 </div>

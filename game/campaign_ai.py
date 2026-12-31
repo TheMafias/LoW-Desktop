@@ -12,6 +12,7 @@ def border_order(name,towns,plan,graph,land,enemies,allies,units,output,turn,int
     traffic=None
     reports=plan["assessment"]["towns"]
     best=None
+    preparing=bool((db.houses.read(name=name) or {}).get("preparation"))
     for town in towns:
         pid=town["id"]
         for group in town.get("formations",[]):
@@ -19,11 +20,11 @@ def border_order(name,towns,plan,graph,land,enemies,allies,units,output,turn,int
                 continue
             r=db.army_supply.find_one({"_id":group["id"]}) or {}
             if r.get("campaign_raid"):
-                if (not r.get("raid_target") or r.get("missed") or r["until"]<=turn
+                if (preparing or not r.get("raid_target") or r.get("missed") or r["until"]<=turn
                         or land.get(r["raid_target"],{}).get("house") in allies):
                     organize(db.province_details.find_one({"id":pid}),name,dict(army_id=group["id"],release=True),units)
                 return
-        if town.get("siege") or town.get("occupation"):
+        if preparing or town.get("siege") or town.get("occupation"):
             continue
         report=reports[pid]
         free=garrisons.available(town,report)

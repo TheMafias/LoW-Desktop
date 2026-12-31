@@ -9,6 +9,7 @@ from game.accords import occupation_guard
 from game.siege import review, wall_bonus, participants, retain, can_join
 from game.rules import get_int
 from game.world import simulation_map
+from copy import deepcopy
 from game.storage import db
 from game.world import build_province_adjacency, check_movement_permission, military_relation
 from helpers.units_helper import load_all_units
@@ -17,7 +18,7 @@ from helpers.units_helper import load_all_units
 def run_unit_training_tick():
     all_unit_defs = load_all_units()
     controlled = {h["name"] for h in db.houses.find({"owner_id": PLAYER_ID})}
-    all_details = list(db.province_details.find({}, {"_id": 0}))
+    all_details = db.province_details.snapshot()
     updated = 0
     completed = 0
     events = []
@@ -36,6 +37,7 @@ def run_unit_training_tick():
         local = garrison(details,owner,roster(details,owner)[1])
         queue = []
         for i,entry in enumerate(units_state):
+            entry = dict(entry)
             if i>=slots:
                 queue.append(entry)
                 continue
@@ -323,8 +325,11 @@ def run_unit_movement_tick():
         advanced += len(group)
     # Resolve each established siege once, after all this week's arrivals.
     camps = {a["army_id"]:a for a in armies(db.unit_movements.find({"status":"moving","besieging":True}),units)}
-    for target in db.province_details.find():
-        siege = target.get("siege")
+    for row in db.province_details.snapshot():
+        if not row.get("siege"):
+            continue
+        target = deepcopy(row)
+        siege = target["siege"]
         pid,host = target["id"],target.get("house")
         if not siege or pid in opened:
             continue

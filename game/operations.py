@@ -177,7 +177,7 @@ def invite(op,own,goal,group,houses,net,units,moving,extra):
 
 def waiting_columns(own,goal,site,net,units):
     """Count only waiting armies that can physically join the proposed camp."""
-    rows=db.unit_movements.find({"status":"moving","destination_province_id":goal["target"]})
+    rows=db.unit_movements.indexed(status="moving",destination_province_id=goal["target"])
     for m in armies(rows,units):
         n=m["owner_house"]
         if (not m.get("field_wait") or m.get("operation") or not m.get("attack")
@@ -390,7 +390,7 @@ def review(turn):
         from game.war_outlook import progress
         op["camp_id"]=db.military_camps.find_one({"operation":op["_id"]})["_id"]
         decision=progress(op,turn,group,ready,attack,defense,promised,stocks,
-                          db.military_freight.find(),plans.get(a,{}),net.land)
+                          db.military_freight.snapshot(),plans.get(a,{}),net.land)
         if support:
             # An existing allied siege supplies the second house for a solo relief column.
             owners={m["owner_house"] for m in ready}

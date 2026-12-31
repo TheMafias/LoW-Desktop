@@ -67,21 +67,20 @@ def goods(raw):
 def safe_path(coast,places,owner,home,origin,dest,cache=None):
     """Path from a port or current sea province, always using the fleet owner's rights."""
     if origin==dest: return [origin]
-    start=coast.get(origin,origin)
-    end=coast.get(dest)
-    if not end or start not in coast.nodes: return []
+    if dest not in coast: return []
+    start=waters.access(coast.state,origin)
     key=(owner,home,start)
     if cache is None: cache={}
     if key not in cache:
         escort=sum(f['count'] for f in coast.state.get('fleets',[]) if f['owner']==owner and f['position']==home)
         blocks=waters.known_guards(coast,owner,escort)
-        cache[key]=waters.paths(coast.nodes,start,blocks) if start not in blocks else {}
-    path=cache[key].get(end)
+        cache[key]=waters.paths(coast.nodes,start,blocks)
+    path=waters.to_port(coast.state,cache[key],dest)
     if path is None: return []
     return ([origin] if origin in coast else [])+path+[dest]
 
 def valid_route(r,f,places,wars,turn,agreements=None,*,in_voyage=False):
-    src,dst=f['home'],r['target']; a=f['owner']; b=r['partner']
+    src,dst=r.get('base',f['home']),r['target']; a=f['owner']; b=r['partner']
     if not secure(places.get(src)) or not secure(places.get(dst)) or places[src]['house']!=a or places[dst]['house']!=b:
         return False
     if b in wars.get(a,()): return False
@@ -150,12 +149,17 @@ def order(home,owner,form):
         f['paused']=not f.get('paused'); save(f)
         return 'Fleet will finish its voyage and pause.' if f['paused'] else 'Fleet resumed.'
     if f.get('voyage'): raise ValueError('Wait until the fleet returns to its home port.')
+    if f.get('station',home)!=home and op in ('composition','disband'):
+        raise ValueError('Pause the fleet and wait for it to return home.')
     if op=='composition':
         composition={k:int(form.get(k,0) or 0) for k in naval.MERCHANTS if int(form.get(k,0) or 0)}
         available=free_ships(place,f['ships'])
         if not composition or any(n<1 or n>available[k] for k,n in composition.items()): raise ValueError('Choose available hulls.')
         if any(max(sum(r['out'].values()),sum(r['back'].values()))>capacity({'ships':composition}) for r in f['routes']):
             raise ValueError('One of the assigned complete shipments would no longer fit.')
+        if any(max(sum(r['out'].values()),sum(r['back'].values()))>capacity({'ships':composition})
+               for r in db.player_trade_routes.find({'fleet_id':f['_id'],'paired':True})):
+            raise ValueError('The assigned sea route would no longer fit.')
         f['ships']=composition; f['name']=(form.get('name') or f['name'])[:64]
     elif op=='disband':
         for r in f['routes']:
@@ -164,6 +168,8 @@ def order(home,owner,form):
                 db.trade_agreements.update_one({'_id':r['agreement'],'fleet_id':f['_id']},{'fleet_id':None,'fleet_waiting':True})
             if r.get('player_route'):
                 db.player_trade_routes.update_one({'_id':r['player_route']},{'fleet_id':None,'fleet_waiting':True})
+        for route in db.player_trade_routes.find({'fleet_id':f['_id'],'paired':True}):
+            db.player_trade_routes.update_one({'_id':route['_id']},{'fleet_id':None,'fleet_waiting':True})
         db.merchant_fleets.delete_one({'_id':f['_id']})
         return 'Fleet disbanded. Its agreements remain unassigned until attached to another fleet.'
     elif op=='remove':
@@ -187,11 +193,11 @@ def order(home,owner,form):
         f['routes'].append(r)
     elif op=='existing_route':
         d=db.player_trade_routes.find_one({'_id':form.get('player_route_id'),'from':home,'owner_id':PLAYER_ID})
-        if not d or d.get('fleet_id') or not d.get('by_sea'): raise ValueError('Choose an unassigned sea trade route.')
+        if not d or d.get('paired') or d.get('fleet_id') or not d.get('by_sea'): raise ValueError('Choose an unassigned sea trade route.')
         target=db.province_details.find_one({'id':d['to']})
         if not target: raise ValueError('Destination not found.')
         r=dict(id='route:'+d['_id'],player_route=d['_id'],target=d['to'],partner=target['house'],
-            out={d['resource']:int(d['amount'])},back={},pay_home=0,pay_partner=0,last=-1,paused=False)
+            out={d['resource']:int(d['amount'])},back=goods(d.get('back')),pay_home=0,pay_partner=0,last=-1,paused=False)
         validate_assignment(f,r,place)
         db.player_trade_routes.update_one({'_id':d['_id']},{'fleet_id':f['_id'],'fleet_waiting':False,'per_voyage':True})
         f['routes'].append(r)
@@ -212,6 +218,8 @@ def validate_assignment(f,r,place,verify_agreement=True):
     from game.deals import embargoes
     dest=db.province_details.find_one({'id':r['target']})
     if not dest or dest['id']==place['id'] or dest['house']!=r['partner'] or not secure(dest): raise ValueError('Choose another completed port.')
+    if r['back'] and not r.get('agreement') and dest['house']!=f['owner']:
+        raise ValueError('Foreign pickups require a signed trade agreement.')
     if not (r['out'] or r['back']): raise ValueError('Enter cargo to deliver or collect.')
     if max(sum(r['out'].values()),sum(r['back'].values()))>capacity(f): raise ValueError('The entire shipment must fit the fleet.')
     coast=naval.coastline(); places={place['id']:place,dest['id']:dest}
@@ -334,6 +342,13 @@ def tick(places,wars,coast,commit,add,departures=None,arrivals=None,events=None)
     agreements={d['_id']:d for d in db.trade_agreements.snapshot()}
     cache={}
     opening=fleets(); holds,own_holds=pickup_holds(opening,places)
+    from game.sea_routes import manifest
+    schedules=defaultdict(list)
+    sailing={key for fleet in opening for order in (fleet.get('voyage') or {}).get('orders',[])
+             for key in (order.get('pair'),order.get('player_route')) if key}
+    for route in db.player_trade_routes.snapshot():
+        if route.get('paired') and route.get('fleet_id'):
+            schedules[route['fleet_id']].append(route)
     def release(r):
         for g,n in r['back'].items():
             key=(r['target'],g,r['id']); amount=min(n,own_holds[key]);own_holds[key]-=amount;holds[r['target'],g]-=amount
@@ -366,6 +381,8 @@ def tick(places,wars,coast,commit,add,departures=None,arrivals=None,events=None)
                 for r in f['routes']:
                     if r.get('agreement'): db.trade_agreements.update_one({'_id':r['agreement'],'fleet_id':f['_id']},{'fleet_id':None,'fleet_waiting':True})
                     if r.get('player_route'): db.player_trade_routes.update_one({'_id':r['player_route'],'fleet_id':f['_id']},{'fleet_id':None,'fleet_waiting':True})
+                for route in schedules.get(f['_id'],()):
+                    db.player_trade_routes.update_one({'_id':route['_id']},{'fleet_id':None,'fleet_waiting':True})
                 f['voyage']=None; project(f,coast,places,cache,True)
                 db.merchant_fleets.delete_one({'_id':f['_id']})
             continue
@@ -387,7 +404,11 @@ def tick(places,wars,coast,commit,add,departures=None,arrivals=None,events=None)
         def balances(a):
             h=houses.get(a,{}); reserve=house_plans.get(a,{}).get('budget',{}).get('reserve',0) if h.get('owner_id')!=PLAYER_ID else 0
             return max(0,int(h.get('treasury',0)-reserve))
-        def path(a,b): return safe_path(coast,places,owner,home,a,b,cache)
+        # Registered home owns the hulls. The service base is where cargo
+        # is loaded, and can be either endpoint of a domestic route.
+        registered=f['home']
+        def path(a,b): return safe_path(coast,places,owner,registered,a,b,cache)
+        if v: home=v.get('base',registered)
         if not v:
             # Expired contracts and removed source orders cannot remain active
             # forever. In-flight snapshots finish before any cleanup.
@@ -397,9 +418,29 @@ def tick(places,wars,coast,commit,add,departures=None,arrivals=None,events=None)
                 (not r.get('player_route') or db.player_trade_routes.find_one({'_id':r['player_route'],'fleet_id':f['_id']})) and
                 (r.get('expires',turn+1)>turn)]
             if commit and len(f['routes'])!=old_count: save(f)
-            if f.get('paused') or not secure(places.get(home)): continue
+            station=f.get('station',registered)
+            service=None
+            if not f.get('paused'):
+                candidates=sorted(schedules.get(f['_id'],()),key=lambda d:d.get('last',-1))
+                for d in candidates:
+                    if d['_id'] in sailing or d['house_name']!=owner: continue
+                    base=station if station in (d['from'],d['to']) else d['from']
+                    job=manifest(d,base)
+                    job['base']=base
+                    if not valid_route(job,f,places,wars,turn,agreements): continue
+                    if not route_fits([job],cap) or not path(station,base) or not path(base,job['target']): continue
+                    if any(stock(base,g)<n for g,n in job['out'].items()): continue
+                    if any(stock(job['target'],g)<n for g,n in job['back'].items()): continue
+                    service=job
+                    break
+            # Existing signed orders and domestic service alternate when both
+            # are ready. Never mix cargo from different loading ports.
+            if f.get('paused') or not secure(places.get(registered)):
+                regular=[]
+            else:
+                regular=f['routes']
             available=[]
-            for r in f['routes']:
+            for r in regular:
                 if r.get('paused') or not valid_route(r,f,places,wars,turn,agreements): continue
                 # Do not start a new voyage before a pre-existing single-route
                 # delivery (accepted before fleet assignment) has come home.
@@ -412,6 +453,21 @@ def tick(places,wars,coast,commit,add,departures=None,arrivals=None,events=None)
             signed_goods={(f['home'],g) for r in available if r.get('agreement') for g in r['out']}
             signed_goods.update((r['target'],g) for r in available if r.get('agreement') for g in r['back'])
             chosen=choose_routes(f,available,lambda pid,g:stock(pid,g,{'agreement':True} if (pid,g) in signed_goods else None),balances,path,turn)
+            if service and (not chosen or not f.get('last_service')):
+                home=service['base']
+                chosen=[service]
+            if not chosen and not f.get('paused') and secure(places.get(station)) and any(
+                    station in (d['from'],d['to']) for d in schedules.get(f['_id'],())):
+                home=station
+            if station!=home:
+                leg=path(station,home)
+                if leg and commit:
+                    f['voyage']=dict(orders=[],index=0,cargo=[],target=home,path=leg,step=0,
+                                     departed=turn,completed=[],positioning=True,base=home)
+                    f['status']='Sailing empty to '+places[home]['name']
+                    save(f); project(f,coast,places,cache,True)
+                continue
+            if f.get('paused') or not secure(places.get(home)): continue
             if not chosen:
                 if commit and f['status']!='Waiting for complete shipments':
                     f['status']='Waiting for complete shipments'; save(f)
@@ -434,6 +490,8 @@ def tick(places,wars,coast,commit,add,departures=None,arrivals=None,events=None)
                 for g,n in r['back'].items():holds[r['target'],g]+=n;own_holds[r['target'],g,r['id']]+=n
             target=chosen[0]['target']; v=dict(orders=deepcopy(chosen),index=0,cargo=cargo,
                 target=target,path=path(home,target),step=0,departed=turn,completed=[])
+            if chosen[0].get('pair'):
+                v['base']=home
             f['voyage']=v; f['status']='Sailing to '+places[target]['name']
             assert audit_load(v,cap)
             if commit:
@@ -465,6 +523,13 @@ def tick(places,wars,coast,commit,add,departures=None,arrivals=None,events=None)
                     if commit: save(f); project(f,coast,places,cache,True)
                     continue
                 v['path']=reroute; v['step']=0
+        if v.get('base') and places.get(home,{}).get('house')!=owner:
+            # Do not unload a returning ship at a captured service port.
+            home=registered
+            v.update(base=home,index=len(v['orders']),target=home)
+            target=home
+            for item in v['cargo']:
+                item.update(destination=home,receiver=owner,returned=True)
         if not secure(places.get(target)):
             f['status']='Waiting for port to reopen'
             if commit: save(f); project(f,coast,places,cache,True)
@@ -480,6 +545,10 @@ def tick(places,wars,coast,commit,add,departures=None,arrivals=None,events=None)
         v['path']=reroute; v['step']=min(1,len(reroute)-1)
         f['status']='Sailing to '+places[target]['name']
         if v['step']<len(reroute)-1:
+            if commit: save(f); project(f,coast,places,cache,True)
+            continue
+        if v.get('positioning'):
+            f.update(station=target,voyage=None,status='Docked at '+places[target]['name'])
             if commit: save(f); project(f,coast,places,cache,True)
             continue
         # At harbor, complete successive orders at the same stop atomically.
@@ -518,8 +587,14 @@ def tick(places,wars,coast,commit,add,departures=None,arrivals=None,events=None)
             for item in v['cargo']:
                 transfer(home,item['resource'],item['amount'],'Fleet cargo returned' if item.get('returned') else 'Fleet import from '+places[item['origin']]['name'])
                 delivered(item,home,item.get('gold',0))
+            if not f.get('ai'):
+                f['last_service']=bool(v['orders'] and v['orders'][0].get('pair'))
+                for job in v['orders']:
+                    if commit and job.get('pair'):
+                        db.player_trade_routes.update_one({'_id':job['pair'],'fleet_id':f['_id']},{'last':turn})
             for r in f['routes']:
                 if r['id'] in v['completed']: r['last']=turn
+            if v.get('base'): f['station']=home
             f['voyage']=None; f['completed']=f.get('completed',0)+1; f['status']='Docked'
         else:
             dest=v['orders'][v['index']]['target'] if v['index']<len(v['orders']) else home

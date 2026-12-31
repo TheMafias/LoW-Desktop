@@ -64,7 +64,7 @@ def post_gold(house, amount, label, turn=None, *, receipts=None, books=None, bal
             previous,book = books[hid]
             entries = book["entries"]
         else:
-            previous = db.gold_books.find_one({"_id":hid})
+            previous = db.gold_books.read(_id=hid)
             book = dict(previous) if previous else {"entries":[]}
             entries = [row for row in book["entries"] if period(row["turn"]) >= year - 1]
         changes = {"treasury": house.get("treasury", 0) + amount}

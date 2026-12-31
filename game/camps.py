@@ -111,11 +111,11 @@ def provision(op, group, own, net, units):
         bag = (db.army_supply.find_one({"_id":army["army_id"]}) or {}).get("stores",{})
         need.update({k:max(0,(CARRY+1)*v-bag.get(k,0)) for k,v in bill.items()})
     need.subtract(camp["stores"])
-    for trip in db.military_freight.find({"camp":camp["_id"]}):
+    for trip in db.military_freight.indexed(camp=camp["_id"]):
         need.subtract(trip["cargo"])
     if not +need:
         return
-    field = Logistics()
+    field = Logistics({p["id"]:p for p in db.province_details.snapshot()})
     shipping = sea_supply.Shipping(field.places)
     offers = []
     for pid,p in field.garrisons.items():

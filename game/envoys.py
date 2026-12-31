@@ -188,14 +188,16 @@ def evaluate(row):
         bond = 0
         if row["kind"]=="call":
             bond = law.house(b).get("allegiance" if law.house(a).get("royal") else "warden_allegiance",50)
-        return willingness(council,a,c,power[a]/max(1,power[c]),len(list(conflicts.participants(b))),
+        from game.war_aims import interest
+        adjustment=interest(b,a,c,council,pledge=row.get("proposed_goal"),bound=bool(bond))
+        return adjustment + willingness(council,a,c,power[a]/max(1,power[c]),len(list(conflicts.participants(b))),
                            bond,0) + war_offers.bonus(row,council,a)
     score=diplomatic_score(council,a,c)
     if row["kind"]=="order":
         score+=law.house(b).get("allegiance" if law.house(a).get("royal") else "warden_allegiance",50)*.7
     if row["kind"] in ("order","pressure"):
         score-=council.get("policy",{}).get("dependency",{}).get(c,0)
-        score-=15*sum({b,c}==deals.participants(d) for d in db.trade_agreements.find())
+        score-=15*sum({b,c}==deals.participants(d) for d in db.trade_agreements.snapshot())
     if row["kind"]=="authorize":
         power=conflicts.power_map()
         score+=max(-90,min(20,30*(power[a]/max(1,power[c])-1)))
@@ -453,6 +455,14 @@ def action(player,form,turn):
     k=form.get("kind")
     pid=form.get("town")
     key=form.get("key")
+    if k in ("demand","demand_reply"):
+        from game import ultimatums
+        return ultimatums.action(a,b,form,turn)
+    if k=="expand_goal":
+        from game.war_aims import expand
+        pact=treaty(a,b)
+        if pact.get("aggressor")!=a:raise ValueError("Only the attacking leader can expand its aims.")
+        return expand(pact,pid,turn)
     if k=="enforce":
         order=db.directives.find_one({"_id":key,"warden":a})
         if not order:
@@ -553,7 +563,7 @@ def initiatives(turn):
         traits=council.get("traits",{})
         view=council.get("views",{}).get(b,{})
         motive=traits.get("vengefulness",50)+view.get("resentment",0)-view.get("dependency",0)-view.get("trust",50)/2
-        cost=25*sum(deals.participants(d)=={a,b} for d in db.trade_agreements.find())
+        cost=25*sum(deals.participants(d)=={a,b} for d in db.trade_agreements.snapshot())
         if motive<=70+cost or council.get("emergency") or get_house_relation(a,b)=="war":
             continue
         kind="embargo" if motive>95+cost else "transit"
@@ -572,19 +582,21 @@ def initiatives(turn):
                 events.append(diplomatic_report("news",f"{a} lifted its {r['kind']} restriction.",a,"Economy"))
     power=conflicts.power_map()
     events.extend(intervention.review(turn,houses,plans,power))
+    recruitment = None
     for a,h in houses.items():
         if h.get("owner_id")==PLAYER_ID or not plans[a].get("diplomacy") or h.get("envoy_after",0)>turn:
             continue
         council=plans[a]
         views=council.get("views",{})
-        wars=[w for w in db.house_relations.find({"house":a,"relation":"war"}) if conflicts.recruiting_front(w)]
+        wars=[w for w in db.house_relations.indexed(house=a,relation="war") if conflicts.recruiting_front(w)]
         ties = {n:get_house_relation(a,n) for n in views if n in houses}
         choice=None
         if wars:
             from game.fealty import Realm
             from game.war_needs import assessment
             from game.war_recruitment import recruit
-            recruitment=Realm(turn)
+            if recruitment is None:
+                recruitment=Realm(turn)
             for war in wars:
                 choice=recruit(a,war,houses,plans,power,recruitment,assessment(recruitment,war),turn)
                 if choice:
@@ -594,14 +606,14 @@ def initiatives(turn):
         for b in peers:
             if choice:
                 break
-            if db.envoys.find_one({"recipient":b}):
+            if db.envoys.read(recipient=b):
                 continue
             v=views[b]
             if wars:
                 enemy=wars[0]["target_house"]
                 if not conflicts.can_invite(b,a,enemy,turn):
                     continue
-                if any(deals.participants(d)=={b,enemy} for d in db.trade_agreements.find()):
+                if any(deals.participants(d)=={b,enemy} for d in db.trade_agreements.snapshot()):
                     choice=b,"order" if authority(a,b) else "pressure",dict(third=enemy,restriction="embargo")
             elif council.get("emergency") and v.get("opinion",0)>15 and not plans[b].get("emergency"):
                 requests=council.get("relief",[])

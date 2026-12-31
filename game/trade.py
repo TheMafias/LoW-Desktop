@@ -115,9 +115,10 @@ def calculate_trade_routes(map_doc, provinces):
             idle_by_source[vehicle["home"]]+=vehicle["capacity"]
     hold_by_source={pid:sum(naval.holds(p)) for pid,p in places_by_id.items()}
     inbound = {}
+    costs = travel.entry_costs(places_by_id)
     for trip in db.caravans.snapshot():
         # The freight forecast below already includes this week's arrivals.
-        if travel.eta(trip,places_by_id) <= 1:
+        if travel.eta(trip,places_by_id,costs) <= 1:
             continue
         key = trip["destination"],trip["receiver"],trip["resource"]
         inbound[key] = inbound.get(key,0) + trip["amount"]

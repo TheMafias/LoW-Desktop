@@ -11,10 +11,12 @@
 </div>
 <div class="trade-editor">
 {% if trade_towns %}
-<form id="export-route" data-holds="{{ free_holds|tojson }}" data-total="{{ total_hold }}" data-capacity="{{ units_per_mount }}" action="{{ origin }}" method="post">
+<form id="export-route" data-house="{{ focus.house }}" data-holds="{{ free_holds|tojson }}" data-total="{{ total_hold }}" data-capacity="{{ units_per_mount }}" action="{{ origin }}" method="post">
 <input type="hidden" name="route_id"><input type="hidden" name="trade_to_id">
 <script type="application/json" id="trade-towns">{{ trade_towns|tojson }}</script>
 <script type="application/json" id="trade-lanes">{{ trade_lanes|tojson }}</script>
+<script type="application/json" id="sea-plans">{{ sea_schedules|tojson }}</script>
+<input type="hidden" name="schedule_ids" disabled>
 <input type="hidden" name="transport" value="land">
 <div class="trade-modes"><button type="button" data-mode-route="land" aria-pressed="true">Caravans</button><button type="button" data-mode-route="sea" aria-pressed="false">Sea Route</button></div>
 <div class="trade-inner">
@@ -23,6 +25,13 @@
 <div class="trade-path"><strong>{{ focus.name }}</strong><button type="button" id="swap-towns" title="Swap towns to start a reverse shipment" aria-label="Swap towns">&#10230;</button><strong id="route-target"></strong></div>
 <select name="resource" hidden>{% for key in resources %}<option data-stock="{{ (focus.stockpiles or {}).get(key,0) }}">{{ key }}</option>{% endfor %}</select>
 <label><span id="trade-title">Shipment</span><select id="shipment-choice"></select></label>
+<div id="sea-fleet" hidden><label>Merchant fleet
+<select name="fleet_id" disabled>
+<option value="">Unassigned ships</option>
+{% for fleet in merchant_fleets if fleet.owner==focus.house and not fleet.ai %}
+<option value="{{ fleet._id }}" data-hold="{{ fleet.capacity }}" data-home="{{ fleet.home }}" data-away="{{ 1 if fleet.voyage else 0 }}">{{ fleet.name }} &middot; {{ number(fleet.capacity) }} cargo{{ ' (at sea)' if fleet.voyage else ' (paused)' if fleet.paused else '' }}</option>
+{% else %}<option disabled>No merchant fleets in this house</option>{% endfor %}
+</select></label></div>
 <div class="trade-inputs"><label>Frequency<select name="command_type">
 <option value="trade_send">One time</option><option value="trade_save">Weekly</option></select></label>
 <label>Amount<button type="button" id="max-load">Max</button><input name="amount" type="number" min="1" placeholder="Amount" required></label></div>
@@ -30,7 +39,7 @@
 <div class="trade-label"><span id="cost-label"></span><b id="route-cost"></b></div>
 <div class="trade-label"><span id="shipment-label"></span><b id="route-current"></b></div>
 <small id="export-balance" class="loss" aria-live="polite"></small>
-<div class="trade-save"><button class="primary" type="submit" disabled>Send now</button><button type="button" id="cancel-edit" hidden>Cancel</button></div>
+<div class="trade-save"><button class="primary" type="submit" disabled>Send now</button><button type="submit" name="operation" value="remove_goods" formnovalidate hidden>Remove</button><button type="button" id="cancel-edit" hidden>Cancel</button></div>
 </div></div></form>
 {% else %}<p>No other towns are reachable.</p>{% endif %}
 </div></div>
@@ -48,25 +57,6 @@
 {{ tooltip(key,loop.index) }}
 {% endfor %}
 </div>
-<details class="trade-extras" data-needs-town hidden><summary>Shipment details <span id="pair-count"></span> <span id="pair-cargo"></span></summary>
-{% for r in routes if focus.id in [r['from'],r.to] %}
-<div class="item" data-partner="{{ r.to if r['from']==focus.id else r['from'] }}" data-weekly>
-{{ index[r['from']].name }} &rarr; {{ index[r.to].name }} &middot; {{ r.amount }} {{ r.resource }}
-{% if r.fleet_id or r.per_voyage %}<button data-show="Merchant Fleets">Merchant Fleets</button>{% else %}
-<form method="post" action="{{ url_for('map_routes.province_queue_command',province_id=r['from']) }}">
-{{ order('trade_stop') }}<button name="route_id" value="{{ r._id }}">End route</button></form>{% endif %}</div>
-{% endfor %}
-{% for t in offers if focus.id in [t.origin,t.destination] %}
-<div data-partner="{{ t.destination if t.origin==focus.id else t.origin }}">{{ offer_card(t) }}</div>
-{% endfor %}
-{% for t in transit if focus.id in [t.origin,t.destination] %}
-<div class="item" data-partner="{{ t.destination if t.origin==focus.id else t.origin }}" data-cargo>
-<strong>{{ t.amount }} {{ t.resource }}</strong> · {{ t.weeks_left }}w left{% if t.ships %} · {{ t.ships }} at sea{% endif %}
-<small>{{ index[t.origin].name }} → {{ index[t.destination].name }}{% if t.deal_gold %} · {{ t.deal_gold }} gold{% endif %}</small>
-{% if t.blockaded %}<small class="loss">Blockaded · Build more warships at the sending port</small>{% elif t.blocked_by_siege %}<small class="loss">Waiting for siege to lift</small>{% elif t.threat %}<small class="{{ 'gain' if t.threat.guarded else 'loss' }}">{{ 'Guarded against' if t.threat.guarded else 'Raid expected from' }} {{ t.threat.name }}</small>{% endif %}
-</div>
-{% endfor %}
-</details>
 </section>
 {% include 'weekly_shipments.html' %}
 {% include 'merchant_fleets.html' %}

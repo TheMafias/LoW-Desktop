@@ -62,6 +62,7 @@
 {% set call=player.summons %}
 {% if call.offer %}<p>{{ call.offer.summary }}</p>{% endif %}
 <div class="item"><strong class="loss">{{ f.peers[call.liege].name }} calls your banners</strong>
+{% if conflict_summary is defined and true %}{% set g=conflict_summary(f.peers[call.liege].name,f.peers[call.enemy].name) %}{% if g %}<small>{{ g.scale }} &middot; {{ g.actor }} demands that {{ g.enemy }} agree to &ldquo;{{ g.label }}&rdquo;</small>{% endif %}{% endif %}
 <p>Join the war against {{ f.peers[call.enemy].name }} by {{ day_label(call.due) }}. You command your own troops. Your reply is required. AI vassals weigh allegiance to their lord against the king’s legitimacy and their trust in him.</p>
 {% if decree and decree.allies %}<p>Your side · {{ decree.allies|join(', ') }}<br>Opposition · {{ decree.opponents|join(', ') }}</p>{% endif %}
 {{ order('accept','Join war · +8 allegiance','','','Enter this war?') }}

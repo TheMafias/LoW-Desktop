@@ -1,5 +1,12 @@
 {% macro town(pid) -%}{{ index.get(pid,{}).get('name',pid) }}{%- endmacro %}
-<section data-section="Routes" data-count="{{ routes|length + agreements|length }}">
+<section data-section="Routes" data-count="{{ routes|length + agreements|length + sea_schedules|length }}">
+{% if sea_schedules %}<h2>Sea routes <em>{{ sea_schedules|length }} connection{{ "s" if sea_schedules|length!=1 }}</em></h2>
+{% for plan in sea_schedules %}
+<div class="command-row"><span>{{ town(plan.a) }} &harr; {{ town(plan.b) }}
+{% for pid,goods in [(plan.a,plan.out),(plan.b,plan.back)] if goods %}<small>From {{ town(pid) }} &middot; {% for good,n in goods.items() %}{{ icon(good) }} {{ n }} {{ good }} {% endfor %}</small>{% endfor %}
+<small>{% for f in merchant_fleets if f._id in plan.fleets %}{{ f.name }} &middot; {{ f.status }}{% else %}{{ 'Unassigned' if plan.paired else 'Local ships' }}{% endfor %}</small></span>
+<button data-pair-from="{{ plan.a }}" data-pair-to="{{ plan.b }}" data-schedule>Edit route</button></div>
+{% endfor %}{% endif %}
 {% for internal,heading in [(true,'Internal'),(false,'External')] %}
 {% set groups=trade_pairs|selectattr('internal','equalto',internal)|list %}
 <h2>{{ heading }} <em>{{ groups|length }} town pair{{ 's' if groups|length != 1 }}</em></h2>
@@ -24,7 +31,10 @@
     <div class="route-caption"><strong>{{ icon(r.resource) }}{{ r.resource }}</strong> {{ town(r['from']) }} → {{ town(r.to) }}
       <small>{{ 'By sea' if r.by_sea else 'By land' }}</small></div>
     {% if r.blocked %}<small class="loss">Waiting · {{ r.blocked }}</small>{% endif %}
-    {% if index.get(r['from'],{}).owned and index.get(r.to) %}
+    {% if r.fleet_id or r.per_voyage %}
+    <div class="route-links"><span>{{ number(r.amount) }} per voyage</span>
+    <button type="button" data-panel="trade" data-tab="Merchant Fleets" data-province="{{ r['from'] }}">{{ merchant_fleets|selectattr('_id','equalto',r.fleet_id)|map(attribute='name')|first|default('Assign merchant fleet') }} &rsaquo;</button></div>
+    {% elif index.get(r['from'],{}).owned and index.get(r.to) %}
     <form class="route-quick" method="post" action="{{ url_for('map_routes.province_queue_command',province_id=r['from']) }}">
       {{ order('trade_save') }}
       <input type="hidden" name="route_id" value="{{ r._id }}">
@@ -36,6 +46,9 @@
       <small>/ week</small>
       <button type="submit" disabled>Save</button>
       <button type="button" data-transport="{{ transport }}" data-edit-route="{{ r._id }}" data-from="{{ r['from'] }}" data-to="{{ r.to }}" data-good="{{ r.resource }}" data-amount="{{ r.amount }}">Edit</button>
+    </form>
+    <form class="route-links" method="post" action="{{ url_for('map_routes.province_queue_command',province_id=r['from']) }}">
+      {{ order('trade_stop') }}<button name="route_id" value="{{ r._id }}">End route</button>
     </form>
     {% else %}{{ route_card(r) }}{% endif %}
   </div>

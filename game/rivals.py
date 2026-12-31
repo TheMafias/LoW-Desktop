@@ -4,8 +4,8 @@ from game.accords import plan as council_plan
 from collections import Counter, defaultdict
 from itertools import combinations
 
-from game import mobilization, relief, conflicts, naval, ambitions, storehouse, garrisons
-from game.calendar import date_for
+from game import war_aims, ultimatums, prewar, mobilization, relief, conflicts, naval, ambitions, storehouse, garrisons
+from game.calendar import date_for, WEEK
 from game.dynasty import head, month
 from game.strategy import deliberate, raid_value, war_value, record, stage
 from game.combat import defense_bonus, strength
@@ -31,41 +31,6 @@ from helpers.units_helper import load_all_units
 
 def is_rival(h):
     return h.get("owner_id") != PLAYER_ID
-
-
-def offensive_targets(towns, land, graph, units, opponent, houses, plan, loot, shipping=None):
-    """Check reachable border garrisons against the same depot network as a march."""
-    for town in towns:
-        report = plan["assessment"]["towns"][town["id"]]
-        force = garrisons.available(town,report,campaign=True)
-        urgent = plan.get("distress_weeks",0)>=3
-        if not force or town.get("siege") or town.get("occupation"):
-            continue
-        times = supply_range.coverage(town["house"],towns,land,graph,force,units,db.restrictions.snapshot(),plan["assessment"]["towns"],shipping)
-        seen = {town["id"]}
-        frontier = [town["id"]]
-        for current in frontier:
-            for pid in sorted(graph[current] - seen):
-                seen.add(pid)
-                target = land.get(pid)
-                if not target or target.get("siege") or pid not in times:
-                    continue
-                if target["house"] == town["house"]:
-                    frontier.append(pid)
-                elif target["house"] == opponent:
-                    defenders = target.get("units") or {}
-                    value, good = loot(town["house"],target)
-                    weeks = max(1,times[pid])
-                    if urgent:
-                        if current!=town["id"] or not value or good not in {r["good"] for r in plan["relief"]}:
-                            continue
-                        if garrisons.supply_problem(report,force,units,weeks,existing=True,urgent=True,
-                                                     seize=good if target.get("walls") and defenders and not report["stock"].get(good) else None):
-                            continue
-                    elif garrisons.supply_problem(report,force,units,weeks,existing=True):
-                        continue
-                    if ready(force, defenders, units, houses[opponent],target,plan,value):
-                        yield value
 
 
 def ready(force, defenders, units, house, target, plan, value):
@@ -140,8 +105,8 @@ def run_council(turn, *, replies=False):
         else:
             events.append(("alert", message, pid, category))
 
-    def declare(a, b, reason, cause="land"):
-        declare_war(db.houses.find_one({"name": a}), houses[b], turn, cause)
+    def declare(a, b, reason, cause, aim):
+        declare_war(db.houses.find_one({"name": a}), houses[b], turn, cause, aim=aim)
         enemies[a].add(b)
         enemies[b].add(a)
         announce(a, b, f"{a} declared war on {b} Â· {REASONS[cause]}. {reason}")
@@ -376,6 +341,18 @@ def run_council(turn, *, replies=False):
             view = front(a,b,pact,turn)
             first = negotiation.margin(view, plans.get(a,{}), b, pact)
             second = negotiation.margin(view, plans.get(b,{}), a, pact, reverse=True)
+            goal=pact.get("aim") or {}
+            offer=war_aims.settlement(pact,view,second if goal.get("actor")==a else first)
+            if offer:
+                message=settle(goal["actor"],goal["enemy"],offer,turn)
+                if sides & players:
+                    events.append(diplomatic_report("alert",message,a,"Military"))
+                for x in left:
+                    for y in right:
+                        if get_house_relation(x,y)!="war":
+                            enemies[x].discard(y)
+                            enemies[y].discard(x)
+                continue
             payment = negotiation.agreement(first, second, house_gold(a), house_gold(b))
             if payment is not None:
                 if payment:
@@ -405,7 +382,14 @@ def run_council(turn, *, replies=False):
                 leverage = front(rival,player,response,turn)
                 willingness = negotiation.margin(leverage, plans.get(rival,{}), player, response)
                 demands = None
-                if willingness < 0:
+                goal=response.get("aim") or {}
+                if goal.get("actor")==rival and (war_aims.held(goal) or
+                        goal["kind"] in ("gold","goods","submission") and
+                        leverage["leverage"]>=goal["value"] and goal.get("gold",0)<=leverage["purse"] and
+                        (goal["kind"]!="submission" or houses[player].get("overlord_id")==houses[rival]["id"])):
+                    demands=war_aims.terms(goal)
+                    demands["provinces"]=[pid for pid in demands["provinces"] if land[pid].get("occupation")]
+                elif willingness < 0:
                     from math import ceil
                     if leverage["leverage"] < -willingness:
                         continue
@@ -421,6 +405,7 @@ def run_council(turn, *, replies=False):
                                               {"peace_by":rival, "terms":demands,"peace_until":turn+28})
                 announce(player, rival, f"{rival} offers peace. Respond in Diplomacy.")
 
+    launches = {}
     for a in rivals:
         h = houses[a]
         plan = plans.get(a)
@@ -428,6 +413,9 @@ def run_council(turn, *, replies=False):
         start = h.get("council_start", turn)
         weeks = (turn - start) // 7
         previous = h.get("warning")
+        prior_order = h.get("preparation")
+        order = None
+        openings = {}
         warning = None
         grace = {"Defensive": 12, "Pragmatic": 7, "Expansionist": 4}[style]
         eligible = not h.get("royal") and not h.get("revolt_due") and not enemies[a] and weeks >= grace and power[a]
@@ -447,35 +435,46 @@ def run_council(turn, *, replies=False):
                        and (not enemies[b] or (plan and plan["traits"]["honor"]<50 and
                             plan["traits"]["ambition"]+plan["traits"]["cunning"]>=120
                             and not (allies[a] & allies[b])))
-                       and not conflicts.comrades(a,b) and turn >= treaty(a, b).get("retry", 0)]
+                       and not conflicts.comrades(a,b) and turn >= treaty(a, b).get("retry", 0)
+                       and not ultimatums.protected(a,b,turn)
+                       and (not ultimatums.pending(a,b) or (prior_order and prior_order["enemy"]==b))]
             if bold:
                 threshold=max(.8,threshold-.2)
+            if prior_order:
+                age=turn-prior_order["started"]
+                stalled=turn-prior_order.get("last_progress",prior_order["started"])
+                options = [b for b in options if b==prior_order["enemy"] and age<=26*WEEK and stalled<=16*WEEK]
             balances = {b:forecasts.balance(a,b) for b in options}
             options = [b for b in options if balances[b][0] >= threshold * balances[b][1]]
-            if plan and h.get("outlook"):
+            if plan:
                 ranked = []
                 for b in sorted(options):
                     lesson = plan.get("lessons",{}).get(b,{})
                     if lesson.get("recover"):
                         record(plan,f"Rebuilding after {lesson['failures']} failed campaigns against {b}",True)
                         continue
-                    prizes = list(offensive_targets(estates[a],land,graph,units,b,houses,plan,loot,shipping))
-                    if not prizes or (desperate and max(prizes)<=0):
+                    opening = prewar.objective(a,houses[b],estates[a],land,graph,plan,units,intel,loot,prior_order)
+                    if not opening or (desperate and opening["value"]<=0):
                         record(plan,f"Cannot attack {b} Â· no safe target for field troops",True)
                         continue
+                    openings[b] = opening
                     authorized = (houses[b]["id"] in h.get("writs",{}) or houses[b]["id"] in h.get("claims",{})
                                   or bool(db.authorizations.find_one({"actor":a,"target":b,"cause":"land"})))
                     ours, theirs = balances[b]
-                    rating = war_value(plan,b,ours/max(1,theirs),authorized,max(prizes,default=0))
+                    rating = war_value(plan,b,ours/max(1,theirs),authorized,opening["value"])
                     if desperate:
                         rating += min(55,25+3*plan["distress_weeks"])
                     rating = ambitions.evaluate_war(plan,b,rating,authorized,estates[b],houses,
                                                       enemies,allies,power,prior,turn,balance=balances[b])
+                    prize=war_aims.land_value(land[opening["target"]],houses[b])
+                    stake=round(min(12,prize/4)-opening["required"]/60)
+                    rating+=stake
+                    opportunity=plan["opportunities"][-1]
+                    opportunity["factors"]["Settlement value less mobilization cost"]=stake
+                    opportunity["score"]=rating
                     staging=plan.get("invasion",{})
-                    if staging.get("enemy")==b:
-                        if not mobilization.assembled(staging,land,plan["assessment"]["towns"],units,bold):
-                            record(plan,"Gathering troops and supplies for "+land[staging["target"]]["name"],True)
-                            continue
+                    if staging.get("target")==opening["target"] and mobilization.assembled(
+                            staging,land,plan["assessment"]["towns"],units,bold):
                         rating+=8
                     wait = plan["war_threshold"]-(8 if bold else 0)
                     if rating >= wait:
@@ -485,37 +484,67 @@ def run_council(turn, *, replies=False):
                 options = [b for _,b in sorted(ranked,reverse=True)]
             if plan and plan.get("claim_target") in options:
                 options = [plan["claim_target"]]
-            if previous in options:
-                cause = "writ" if houses[previous]["id"] in h.get("writs", {}) else "land"
-                if cause=="land" and h.get("claims",{}).get(houses[previous]["id"])=="claim":
-                    cause = "claim"
-                from game.accords import causes,claims
-                rights=causes(a,previous,turn)
-                if "defiance" in rights:
-                    cause="defiance"
-                elif claims(a,previous,"legitimate"):
-                    cause="legitimate"
-                elif "retaliation" in rights:
-                    cause="retaliation"
-                declare(a, previous, "The border ultimatum expired.", cause)
+            if prior_order and options and prior_order["enemy"] in openings:
+                order = dict(prior_order,**openings[prior_order["enemy"]])
+                if not order.get("aim"):
+                    order["aim"]=war_aims.plan_goal(a,order,plan,turn)
+                order["phase"] = prewar.review(order,a,houses[order["enemy"]],plan,land,units,intel,turn)
+            if order and ultimatums.pending(a,order["enemy"]):
+                warning=order["enemy"]
+                order["phase"]="Awaiting diplomatic response"
+            if order and order["phase"]=="Ready" and previous==order["enemy"]:
+                cause=order["aim"]["cause"]
+                declare(a,previous,"Objective: "+order["aim"]["label"]+".",cause,order["aim"])
+                plan["war_objective"] = dict(plan["invasion"])
+                plan["military"] = True
+                launches[a] = order
+                guest = prewar.honor(order,turn,players)
+                if guest:
+                    enemies[guest].add(previous)
+                    enemies[previous].add(guest)
+                order = None
                 if plan:
                     plan["campaigns"][previous] = turn
                     plan["claim_target"] = None
                     record(plan,f"Declared war on {previous} Â· {REASONS[cause]}")
-            elif options:
-                warning = options[0] if plan and h.get("outlook") else min(options, key=lambda b: (houses[b]["id"] not in h.get("writs", {}), balances[b][1], b))
+            elif order:
+                if order["phase"]=="Ready":
+                    warning = order["enemy"]
+                    traits=plan["traits"]
+                    surprise=traits.get("cunning",50)+traits.get("aggression",50)-traits.get("honor",50)>155
+                    if not surprise:
+                        try:
+                            ultimatums.submit(order["aim"],turn,prepared=True)
+                        except ValueError:
+                            announce(a,warning,f"{a} is mobilizing against {warning}. War is possible in seven days.",category="military")
+                        else:
+                            order["phase"]="Awaiting diplomatic response"
+                            announce(a,warning,f"{a} demands terms: {order['aim']['label']}. Review in Diplomacy within four weeks.")
+            elif options and openings:
+                warning = options[0]
                 rival_id = houses[warning]["id"]
                 if (plan and h.get("outlook") and rival_id not in h.get("claims",{})
                         and rival_id not in h.get("writs",{}) and not plan.get("claim_target")
                         and h["treasury"]>=plan["budget"]["reserve"]+75 and plan["traits"]["cunning"]+plan["traits"]["patience"]+plan["skills"]["intrigue"]*4 >= 120
                         and prepare_claim(h,families[h["id"]],houses[warning],plan,turn)):
                     warning = None
-                elif plan:
-                    record(plan,f"Mobilizing against {warning}")
-                if warning:
-                    announce(a, warning, f"{a} is mobilizing against {warning}. War is possible in seven days.", category="military")
+                else:
+                    order = dict(openings[warning],started=turn,lead=2 if bold else 4,
+                                 phase="Scouting and coordinating")
+                    order["aim"]=war_aims.plan_goal(a,order,plan,turn)
+                    prewar.seek_support(order,a,forecasts,houses,plans,enemies,turn)
+                    prewar.camps.open_site(prewar.camp(order,a),land)
+                    if order.get("pledge"):
+                        record(plan,order["pledge"]["recipient"]+" pledged support against "+warning)
+                    warning = None
+        if prior_order and not order:
+            prewar.camps.close(prewar.camp(prior_order,a))
+        if order:
+            plan["military"] = True
+            record(plan,order["phase"]+" for "+land[order["target"]]["name"])
+        h["preparation"] = order
         h["warning"] = warning
-        db.houses.update_one({"name": a}, {"council_start": start, "warning": warning})
+        db.houses.update_one({"name": a}, {"council_start": start, "warning": warning, "preparation":order})
 
     from game import war_objectives
     from game.march_supply import Network
@@ -535,6 +564,9 @@ def run_council(turn, *, replies=False):
                 plan["stage"] = next(iter(plan["readiness"]["reasons"]),plan["project"]["action"])
             if plan.get("claim_target") and not enemy and not h.get("warning"):
                 plan["stage"] = "Review the claim and border defenses of " + plan["claim_target"]
+        if h.get("preparation"):
+            order=h["preparation"]
+            plan["stage"]=order["phase"]+" for "+land[order["target"]]["name"]
         seat = next((p for p in estates[a] if p["id"] == h.get("capital_province_id")),
                     max(estates[a], key=lambda p: p.get("population", 0)))
 
@@ -547,6 +579,16 @@ def run_council(turn, *, replies=False):
                 record(plan,f"{p['name']} Â· {kind.replace('_',' ')} {item}",result["status"]!="completed")
             return result["status"] == "completed"
 
+        if a in launches:
+            order = launches[a]
+            base = land[order["base"]]
+            pid = order["target"]
+            if issue(base,"march",force=order["force"],to_province_id=pid,
+                     target_house=order["enemy"],attack=True):
+                base["units"]=dict(Counter(base["units"])-Counter(order["force"]))
+                plan["stage"]="Opening march on "+land[pid]["name"]
+                record(plan,plan["stage"])
+                evaluated.add(a)
         traffic = intel.traffic(a,freight)
         active_march = next((m for m in moving if m.get("owner_house")==a),None)
         if plan:
@@ -556,11 +598,14 @@ def run_council(turn, *, replies=False):
             mobilization.goals(h,estates[a],plan,sizes,borders[a],vassals[h["id"]],enemies[a],power)
             reports = plan["assessment"]["towns"]
             cut = None
-            if not enemies[a] and not active_march and not plan["flags"].get("threats"):
+            if not h.get("preparation") and not enemies[a] and not active_march and not plan["flags"].get("threats"):
                 cut = garrisons.reduce_upkeep(estates[a],reports,graph,units,issue)
-            if plan["military"] and not active_march and not cut:
-                transfer = garrisons.redeploy(estates[a],reports,graph,units)
-                if not transfer and not plan["emergency"]:
+            staging = h.get("preparation") and plan.get("invasion",{}).get("committed")
+            if (plan["military"] and (not active_march or staging) and not cut and a not in launches
+                    and (not h.get("preparation") or staging)):
+                transfer = (mobilization.organize(estates[a],reports,graph,units,plan) if h.get("preparation")
+                            else garrisons.redeploy(estates[a],reports,graph,units))
+                if not transfer and not h.get("preparation") and not plan["emergency"]:
                     transfer=mobilization.organize(estates[a],reports,graph,units,plan)
                 if transfer:
                     _,source,dest,force,reason = transfer
@@ -602,7 +647,7 @@ def run_council(turn, *, replies=False):
         if active_march and plan:
             town = land.get(active_march.get("destination_province_id"),{})
             plan["stage"] = ("Besieging " if active_march.get("besieging") else "Marching to ") + town.get("name","the border")
-        if plan and not plan["military"]:
+        if a in launches or (plan and not plan["military"]):
             continue
         evaluated.add(a)
         # Leave a home guard and never strip a threatened garrison.
@@ -897,6 +942,9 @@ def plan_settlement(place, seat, enemies, issue, catalog, units, temperatures, p
         if need_field:
             goal = max(goal,count+queued+policy["remaining"])
         expansion = expansion or policy["expansion"]
+    front=(plan or {}).get("invasion",{})
+    if guard and front.get("committed") and front["base"]==place["id"]:
+        goal=max(goal,guard["target"]+front["required"]-guard["pending"])
     if spare>=RECRUITS_PER_UNIT and count+queued<goal:
         order.append("militia")
     if not local or count>=goal+100:

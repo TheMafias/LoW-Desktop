@@ -114,7 +114,7 @@ class Realm:
         rival = lord and lord!=self.king and (lord["allegiance"]<35 or
                  crown.get(lord["name"],{}).get("opinion",0)<-20)
         war = any(w["house"]==v["name"] and (w.get("relation")=="war" )
-                  for w in db.house_relations.find({"house":v["name"]}))
+                  for w in db.house_relations.indexed(house=v["name"]))
         famine = severe(towns)
         declining = sum(p.get("population_change",0) for p in towns)<0
         dues = v.get("dues",20)
@@ -614,8 +614,11 @@ def council(turn):
                 action = "pardon"
             if (not action and not warden.get("summons") and oath_value(v)>=45 and
                     not any(a==warden["name"] for a,b in realm.wars)):
+                from game.war_aims import interest
                 action = next((k for k in options if k.startswith("protect_") and
-                               not realm.houses[k[8:]].get("royal")),None)
+                               not realm.houses[k[8:]].get("royal") and
+                               oath_value(v)-45+interest(warden["name"],v["name"],realm.houses[k[8:]]["name"],
+                                   realm.plans.get(warden["id"],{}),bound=True)>=0),None)
             if (not action and "fund" in options and turn%28==0 and warden["treasury"]>=400
                     and (oath_value(v)<35 or v.get("treasury",0)<100)):
                 action = "fund"

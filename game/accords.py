@@ -42,7 +42,7 @@ def resolve(a,b,reason,turn):
 
 
 def causes(a,b,turn):
-    return {g["kind"] for g in db.grievances.find({"owner":a,"target":b})
+    return {g["kind"] for g in db.grievances.indexed(owner=a,target=b)
             if g["expires"] is None or turn<g["expires"]}
 
 
@@ -63,8 +63,8 @@ def reactions(a,b,cause,authority=None,world=None,*,turn=None):
     if a not in houses or b not in houses:
         return {}
     def allies(name):
-        return {x["target_house"] for x in db.house_relations.find({"house":name,"relation":"ally"})} | {
-            n for m in db.marriages.find() if m["pact"]!="political" and name in m["pair"] for n in m["pair"] if n!=name}
+        return {x["target_house"] for x in db.house_relations.indexed(house=name,relation="ally")} | {
+            n for m in db.marriages.snapshot() if m["pact"]!="political" and name in m["pair"] for n in m["pair"] if n!=name}
     own,other = allies(a),allies(b)
     t,e,f,n,w = REACTIONS.get(cause,REACTIONS["land"])
     result = {}
@@ -163,9 +163,11 @@ def trespass(turn):
 
 
 def claims(a,b,kind):
-    land=[p["id"] for p in db.province_details.find({"house":b}) if not p.get("is_sea")]
+    if kind not in ("claim", "legitimate"):
+        return []
+    land=[p["id"] for p in db.province_details.indexed(house=b) if not p.get("is_sea")]
     if kind=="legitimate":
-        return [pid for pid in land if db.title_history.find_one({"pid":pid,"owner":a})]
+        return [pid for pid in land if db.title_history.read(pid=pid,owner=a)]
     if kind=="claim":
         target=house(b)
         pid=house(a).get("fabrications",{}).get(target.get("id"),target.get("capital_province_id"))

@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 from heapq import heappush, heappop
 from math import ceil
-from game import customs, naval, roundtrip, travel, commerce
+from game import customs, naval, waters, roundtrip, travel, commerce
 from game.storage import db
 from game.calendar import WEEK
 from game.player import PLAYER_ID
@@ -98,7 +98,7 @@ class Board:
             paths=naval.sea_paths(self.coast,src)
             for dst in self.ports:
                 if self.regions[self.places[dst]["house"]]==home: continue
-                route=paths.get(self.coast.get(dst))
+                route=waters.to_port(self.coast.state,paths,dst)
                 if route and len(route)+1<=SEA: visit(dst,len(route)+1,"Sea")
         self.connections[name]=found
         return found

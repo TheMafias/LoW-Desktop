@@ -11,7 +11,7 @@ def sight(names, places, graph, coast, armies, wars):
     for pid in sources:
         visible.update(graph.get(pid, ()))
         if pid in coast:
-            visible.add(coast[pid])
+            visible.update(getattr(coast,"state",{}).get("access",{}).get(pid,(coast[pid],)))
     return visible, scouts
 
 
@@ -59,7 +59,7 @@ class Intelligence:
     def current(cls,graph):
         from game.storage import db
         return cls({p["id"]:p for p in db.province_details.snapshot()},graph,
-                   db.unit_movements.find({"status":"moving"}))
+                   db.unit_movements.indexed(status="moving"))
 
     def view(self,owner):
         if owner not in self.cache:

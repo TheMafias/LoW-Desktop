@@ -102,11 +102,22 @@ def get_house_crest_url(house):
     return url if url.startswith("/desktop/crests/") else None
 
 
+def _realm_view(cache):
+    # Map geometry and raw town records belong to one campaign revision.
+    # Every render adds its own calculated fields to fresh town dictionaries.
+    if cache.provinces is None:
+        cache.world = db.map_data.find_one({"name": "map"}) or {}
+        cache.provinces = map_provinces(cache.world)
+    return realm_context(cache.world, [dict(p) for p in cache.provinces])
+
+
 @map_routes.route("/map")
 def map_viewer():
+    planner = current_app.extensions.get("next_week")
+    if planner:
+        planner.prepare()
     with panel_reads() as cache:
-        world = db.map_data.find_one({"name": "map"}) or {}
-        data = realm_context(world, map_provinces(world))
+        data = _realm_view(cache)
         return render_template("map_viewer.html", **data, revision=cache.version)
 
 
@@ -114,13 +125,14 @@ def map_viewer():
 def realm_panel():
     from flask import g, make_response
     with panel_reads() as cache:
+        if request.headers.get("X-Panel-Prefetch") and not g.panel_only:
+            return "", 409
         if request.headers.get("X-Panel-Hit") == cache.version:
             return "", 204
         key = (request.query_string, g.panel_only, g.lazy_upgrades)
         html = cache.entries.get(key)
         if html is None:
-            world = db.map_data.find_one({"name": "map"}) or {}
-            data = realm_context(world, map_provinces(world))
+            data = _realm_view(cache)
             # Do not rotate the running map's clock ticket.
             template = current_app.jinja_env.get_template("realm_parts.html")
             html = template.render(**data, panel_only=g.panel_only)
@@ -1017,6 +1029,14 @@ def province_queue_command(province_id):
         except ValueError as exc:
             return jsonify(messages=[str(exc)], retry=True)
         return jsonify(messages=[message])
+    if command_type == "trade_save" and request.form.get("transport")=="sea" and "schedule_ids" in request.form:
+        from game import sea_routes
+        try:
+            with db.transaction():
+                message=sea_routes.update(province_id,house["name"],request.form)
+            return jsonify(messages=[message])
+        except ValueError as exc:
+            return jsonify(messages=[str(exc)],retry=True)
     if command_type == "merchant_fleet":
         from game.merchant_fleets import order
         try:
@@ -1026,9 +1046,10 @@ def province_queue_command(province_id):
         except (ValueError,TypeError) as exc:
             return jsonify(messages=[str(exc)],retry=True)
     if command_type in ("trade_save", "trade_send", "trade_stop"):
-        with db.transaction():
-            key = request.form.get("route_id")
-            try:
+        key = request.form.get("route_id")
+        try:
+            # A rejected fleet assignment must roll back the route edit too.
+            with db.transaction():
                 if command_type == "trade_stop":
                     query = {"_id": key, "from": province_id, "owner_id": PLAYER_ID}
                     existing=db.player_trade_routes.find_one(query) if key else None
@@ -1040,10 +1061,11 @@ def province_queue_command(province_id):
                     message = save_order(province_id, house["name"], request.form.get("trade_to_id"),
                                          request.form.get("resource"), request.form.get("amount", type=int),
                                          once=command_type == "trade_send", route_id=key,
-                                         by_sea=request.form.get("transport") == "sea")
-            except ValueError as exc:
-                return jsonify(messages=[str(exc)], retry=True)
-            return jsonify(messages=[message])
+                                         by_sea=request.form.get("transport") == "sea",
+                                         fleet_id=request.form.get("fleet_id"))
+        except ValueError as exc:
+            return jsonify(messages=[str(exc)], retry=True)
+        return jsonify(messages=[message])
     if command_type == "specialize":
         from game.specialization import choose
         try:
@@ -1851,7 +1873,7 @@ def diplomatic_action(house_id, action):
     if not target or not player:
         abort(403)
     with db.transaction():
-        flash(player_action(player, target, action, request.form.get("reason", "land")))
+        flash(player_action(player, target, action, request.form.get("reason", "land"), request.form.get("objective_id")))
     return redirect(url_for("map_routes.house_detail", house_id=house_id))
 
 

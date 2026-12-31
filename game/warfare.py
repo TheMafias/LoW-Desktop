@@ -24,7 +24,7 @@ def occupied(winner, loser):
 
 def front(a, b, pact, turn, *, reports_for=None):
     reports = []
-    war = conflicts.group(pact) or pact
+    war = (db.war_sides.read(_id=pact["conflict"]) if pact.get("conflict") else None) or pact
     own_side, other_side = conflicts.sides(a,b,pact)
     start = war.get("since",0)
     joined = war.get("joined",{})
@@ -32,7 +32,7 @@ def front(a, b, pact, turn, *, reports_for=None):
     losses, wins, failures = Counter(), Counter(), Counter()
     def side(name):
         return a if name in own_side else b if name in other_side else None
-    for battle in db.battles.find():
+    for battle in db.battles.snapshot():
         x,y = battle.get("attacker"),battle.get("defender")
         attackers = battle.get("attacker_losses") or {x:battle["lost_a"]}
         present = [h for h in attackers if {side(h),side(y)}=={a,b}
@@ -174,8 +174,8 @@ def cost(offer):
     def value(pid):
         p=db.province_details.find_one({"id":pid}) or {}
         lord=house((p.get("occupation") or {}).get("original",p.get("house"))) or {}
-        return (8+p.get("population",0)/500+3*p.get("walls",0)+len(p.get("buildings") or [])
-                +30*(pid==lord.get("capital_province_id"))+p.get("prosperity",0)/10)
+        from game.war_aims import land_value
+        return land_value(p,lord)
     from game.rules import load_trade_prices
     price=load_trade_prices()["prices"].get(offer.get("good"),1)
     return round(sum(map(value,offer["provinces"]))-sum(map(value,offer.get("cede",[])))+
@@ -194,6 +194,11 @@ def acceptable(offer,view,b):
         available=sum(p.get("stockpiles",{}).get(offer["good"],0) for p in view["available"] if p["house"]==b)
         if available<offer["quantity"]+offer["weekly"]*TRIBUTE_WEEKS:
             return False
+    aim=treaty(opponent,b).get("aim") or {}
+    if aim.get("actor")==b:
+        if (aim.get("provinces") and set(aim["provinces"])<=set(offer.get("cede",[]))
+                or aim.get("gold") and offer.get("give",0)>=aim["gold"]):
+            pressure+=18
     return cost(offer)<=pressure and offer["gold"]<=view["purse"]
 
 

@@ -20,9 +20,9 @@
 <div class="house-directory">
 {% for h in houses|sort(attribute="name") if h.profile_town and h not in controlled %}
 {% set pending=petitions|selectattr("actor","equalto",h.name)|list %}
-<button data-house-town="{{ h.profile_town }}" data-house-tab="{{ 'Military' if h.relation=='war' else 'Politics' }}">
+<button data-house-town="{{ h.profile_town }}" data-house-tab="{{ 'Military' if h.relation=='war' or h.demand else 'Politics' }}">
 {{ crest(h) }}<span>House {{ h.name }}<small>{{ 'Crown' if h.royal else h.rank or 'Noble house' }} · {{ index[h.profile_town].name }}</small></span>
-{% if h.relation=='war' %}<em class="loss">At war</em>{% elif pending %}<em>Envoy</em>{% elif h.warning==player.name %}<em>Mobilizing</em>{% endif %}›
+{% if h.relation=='war' %}<em class="loss">At war</em>{% elif h.demand %}<em>Demand</em>{% elif pending %}<em>Envoy</em>{% elif h.warning==player.name %}<em>Mobilizing</em>{% endif %}›
 </button>
 {% else %}<p>No other houses hold land.</p>{% endfor %}
 </div>

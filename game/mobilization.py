@@ -169,6 +169,9 @@ def prepare_front(house,towns,plan,prior,options,graph,land,turn,loot):
     from game.envoys import send
     from game.world import get_house_relation
     old=(prior or {}).get("invasion",{})
+    order=house.get("preparation")
+    if order:
+        old=order
     aggressive=plan["traits"].get("aggression",50)>=65
     if not (old or aggressive or plan.get("expansion") or plan.get("claim_target")
             or plan["objective"] in ("Expand holdings","Settle grievances")
@@ -183,6 +186,8 @@ def prepare_front(house,towns,plan,prior,options,graph,land,turn,loot):
             target=land.get(pid)
             if not target or target["house"] not in options or target.get("siege"):
                 continue
+            if order and (pid!=order["target"] or base["id"]!=order["base"] or target["house"]!=order["enemy"]):
+                continue
             enemy=target["house"]
             defenders=sum(target["units"].values())
             walls=target.get("walls",0)
@@ -196,7 +201,10 @@ def prepare_front(house,towns,plan,prior,options,graph,land,turn,loot):
     _,pid,base,enemy,defenders,walls=max(choices)
     weeks=travel.cost(land[pid])
     required=100*max(1,ceil((defenders*(1.05 if aggressive else 1.35)+50+walls*50)/100))
-    food=25*(required//100)*weeks
+    if order:
+        required=order["required"]
+        weeks+=2 if walls else 0
+    food=25*ceil(required/100)*weeks
     r=reports[base]
     r["targets"]["Food"]=r["targets"].get("Food",0)+food
     r["campaign_food"]=food
@@ -205,6 +213,8 @@ def prepare_front(house,towns,plan,prior,options,graph,land,turn,loot):
         plan["assessment"]["needs"]["Food"]=max(plan["assessment"]["needs"].get("Food",0),short)
     requested=(prior or {}).get("support_requested",-10000)
     plan["invasion"]=dict(base=base,target=pid,enemy=enemy,required=required,food=food,walls=walls)
+    if order:
+        plan["invasion"]["committed"]=True
     plan["support_requested"]=requested
     plan["campaign_weeks"]=campaign_weeks(reports,required)
     if (turn-requested>=52*7 and house.get("overlord_id") and not plan.get("emergency")
@@ -230,6 +240,8 @@ def organize(towns,reports,graph,units,plan):
     front=plan.get("invasion",{})
     candidates=[]
     for home,p in owned.items():
+        if front.get("committed") and home==front["base"]:
+            continue
         # Each candidate moves one type. Consider both ways of filling the home guard.
         free=available(p,reports[home],domestic=True)
         free.update(available(p,reports[home],domestic=True,campaign=True))
@@ -257,7 +269,13 @@ def organize(towns,reports,graph,units,plan):
             stationed=roster(target,target["house"])[1]
             for uid,n in free.items():
                 have=stationed.get(uid,0)
-                if staging and uid!="militia":
+                if front.get("committed"):
+                    if not staging:
+                        continue
+                    present=sum(available(target,report,campaign=True).values())+report["guard"]["pending"]
+                    count=min(n,ceil(front["required"]*1.1)-present) if present<front["required"] else 0
+                    priority=3
+                elif staging and uid!="militia":
                     present=sum(q for k,q in stationed.items() if k!="militia")
                     count=min(n,front["required"]+report["guard"]["target"]-present)
                     priority=3

@@ -1,5 +1,13 @@
 {% set w=h.front %}
 <div class="war-front">
+{% if h.political_goal %}{% set g=h.political_goal %}
+<div class="item"><strong>{{ g.scale }} &middot; Value {{ g.value }}</strong>
+<small>{{ g.actor }} demands &middot; {{ g.label }}</small><small>{{ g.enemy }} &middot; {{ g.defense }}</small>
+{% if g.expanded %}<small class="loss">Demands expanded. Allies may withdraw.</small>{% endif %}
+{% if h.can_expand %}<form method="post" action="/api/envoys"><input type="hidden" name="target" value="{{ h.name }}">
+<label>Add settlement<select name="town">{% for p in h.goal_towns %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<small>Allies lose 12 opinion and may leave the war.</small><button name="kind" value="expand_goal">Expand demands</button></form>{% endif %}
+</div>{% endif %}
 <div class="war-overview">
 {% if h.campaign is defined %}
 {% set goal=h.campaign.goal %}
@@ -124,7 +132,7 @@
 {% if h.terms %}
 {% if h.terms.give %}<small>Offer {{ h.terms.give }} gold</small>{% endif %}
 {% for pid in h.terms.cede %}<small>Concede {{ index[pid].name }}</small>{% endfor %}
-{% if h.terms.good %}<small>Receive {{ h.terms.quantity }} {{ h.terms.good }} and {{ h.terms.weekly }} per week</small>{% endif %}
+{% if h.terms.good %}<small>{{ 'Deliver' if h.peace_by==h.name and not h.terms.counter else 'Receive' }} {{ h.terms.quantity }} {{ h.terms.good }} and {{ h.terms.weekly }} per week</small>{% endif %}
 <small>{{ h.terms.political or '' }} {{ h.terms.policy or '' }} {{ h.terms.against or '' }}</small>{% endif %}
 {% if h.terms and h.peace_by==player.name %}
 <small>Submitted · {{ h.terms.gold }} gold and {{ h.terms.tribute }}/week

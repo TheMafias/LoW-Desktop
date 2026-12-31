@@ -43,7 +43,11 @@ class Intervention(GameTest):
 
     def test_volunteer_requests_then_joins(self):
         conflicts.join("Rose","Dusk","Rowan",0)
+        # A distant rebellion carries a 10-point penalty for Fallow.
         self.act(-55,50)
+        self.assertFalse(db.envoys.find_one({"kind":"intervention"}))
+        self.assertFalse(conflicts.comrades("Fallow","Rowan"))
+        self.act(-67,50)
         row = db.envoys.find_one({"kind":"intervention"})
         self.assertEqual(row["recipient"],"Rowan")
         self.assertGreater(row["amount"],0)

@@ -51,9 +51,10 @@ def forecast_incoming(places, fleets, trips):
     """Actual in-transit shipments plus uncollected, signed fleet pickups."""
     from game import merchant_fleets as mf
     result=defaultdict(list)
+    costs=travel.entry_costs(places)
     for t in trips:
         if not t.get('amount') or t['destination'] not in places or places[t['destination']]['house']!=t['receiver']: continue
-        eta=max(1,travel.eta(t,places)); left=t['amount']; ultimate=t.get('ultimate',{})
+        eta=max(1,travel.eta(t,places,costs)); left=t['amount']; ultimate=t.get('ultimate',{})
         for pid,n in ultimate.items():
             if pid not in places or places[pid]['house']!=t['receiver']: continue
             qty=min(left,n); left-=qty

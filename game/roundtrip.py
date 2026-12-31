@@ -282,8 +282,8 @@ def movement(trips,places,graph,sea,logistics,wars,assigned,coast,commit,add,eve
             if blockaded(probe,places,coast,logistics):
                 escort=sum(f['count'] for f in coast.state['fleets'] if f['position']==home)
                 blocks=waters.known_guards(coast,owner,escort,path[step:step+2])
-                pos=path[step]; start=coast.get(origin) if pos==origin else pos
-                route=waters.paths(coast.nodes,start,blocks).get(coast.get(dest)) if start in coast.nodes and start not in blocks else None
+                pos=path[step]
+                route=waters.route(coast,pos,dest,blocks)
                 if not route: continue
                 path=path[:step]+([origin] if pos==origin else [])+route+[dest]
         step+=1

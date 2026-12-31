@@ -79,12 +79,29 @@ document.addEventListener("DOMContentLoaded", () => {
       ["Activity",b.activity+(b.blocked?" · Blocked":"")],...(b.kind==="fish"?
         [["Food aboard",Math.round(b.cargo)+" / "+b.capacity],["Assignment",b.manual?"Manual":"Automatic"]]:[["Warships",b.count]])];
   }
+  // Map polygons are immutable. Test a cheap world-space box before
+  // projecting coast vertices or running point-in-polygon on pointer moves.
+  const waterBounds = new WeakMap();
+  function waterBox(points) {
+    let box = waterBounds.get(points);
+    if (!box) {
+      box = polygonScreenBounds(points);
+      waterBounds.set(points, box);
+    }
+    return box;
+  }
+  function containsWater(points, p) {
+    const b = waterBox(points);
+    return p.x >= b.minX && p.x <= b.maxX && p.y >= b.minY && p.y <= b.maxY &&
+      pointInPolygon(p, points);
+  }
   function drawOcean(){
     ctx.save();
     ctx.fillStyle=sound?"#275e79":"#244f68";ctx.fillRect(0,0,canvas.width,canvas.height);
     for (const s of ocean.values()){
       ctx.beginPath();
       for(const polygon of [s.polygon,...s.extra_polygons||[]]){
+        if (!visible(waterBox(polygon), 3)) continue;
         polygon.forEach((v,i)=>{const p=worldToScreen(v);if(i)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y);});
         ctx.closePath();
       }
@@ -111,7 +128,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   function drawFleet(){
     shipBoxes=[];
-    const offsets=new Map();
+    const offsets=new Map(), counts=new Map();
+    for (const b of vessels) {
+      const id=ocean.has(b.position)?b.position:b.bay;
+      counts.set(id,(counts.get(id)||0)+1);
+    }
     for (const b of vessels) {
       const water=ocean.get(b.position);
       const node=water||ocean.get(b.bay);
@@ -119,7 +140,10 @@ document.addEventListener("DOMContentLoaded", () => {
       const pt=worldToScreen(node.point);
       const i=offsets.get(node.id)||0;
       offsets.set(node.id,i+1);
-      const x=pt.x+([0,1,-1,2][i%4])*18, y=pt.y+Math.floor(i/4)*18;
+      const count=counts.get(node.id), cols=Math.ceil(Math.sqrt(count));
+      const row=Math.floor(i/cols), width=Math.min(cols,count-row*cols);
+      const x=pt.x+(i%cols-(width-1)/2)*18;
+      const y=pt.y+(row-(Math.ceil(count/cols)-1)/2)*18;
       const war=b.kind==="war";
       ctx.save();ctx.translate(x,y);
       ctx.fillStyle=war?"#9c3540":"#9e6334";ctx.strokeStyle="#11222f";ctx.lineWidth=1.3;
@@ -134,7 +158,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const p=worldToScreen(world);
     const hit=shipBoxes.find(box=>Math.abs(box.x-p.x)<9&&Math.abs(box.y-p.y)<10);
     if(hit)return hit.b;
-    for(const s of ocean.values()) if(pointInPolygon(world,s.polygon)||s.extra_polygons?.some(p=>pointInPolygon(world,p)))return s;
+    for(const s of ocean.values()) if(containsWater(s.polygon,world)||s.extra_polygons?.some(p=>containsWater(p,world)))return s;
   }
   function showWater(){
     const s=ocean.get(selectedWater);
@@ -248,7 +272,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const box = loop.bounds ||= polygonScreenBounds(loop.points);
       if (worldPoint.x < box.minX || worldPoint.x > box.maxX || worldPoint.y < box.minY || worldPoint.y > box.maxY) continue;
       if (!pointInPolygon(worldPoint, loop.points)) continue;
-      const area = Math.abs(polygonArea(loop.points));
+      const area = loop.area ??= Math.abs(polygonArea(loop.points));
       if (area > 0 && area < bestArea) {
         best = province;
         bestArea = area;
@@ -812,8 +836,10 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.lineJoin="round";
     const shore=new Path2D();
     for(const edge of state.edges.values()) if(edge.shore) {
-      edge.vertexIds.forEach((id,i)=>{
-        const p=worldToScreen(state.vertices.get(id));
+      const vertices = edge.drawPoints ||= edge.vertexIds.map(id => state.vertices.get(id)).filter(Boolean);
+      if (!visible(edge.drawBounds ||= polygonScreenBounds(vertices), 24)) continue;
+      vertices.forEach((vertex,i)=>{
+        const p=worldToScreen(vertex);
         if (i) shore.lineTo(p.x,p.y); else shore.moveTo(p.x,p.y);
       });
     }
@@ -1425,7 +1451,7 @@ document.addEventListener("DOMContentLoaded", () => {
     wagons = next;
     cancelAnimationFrame(animationFrame);
     started = performance.now();
-    if (next.some(w => w.start)) animationFrame = requestAnimationFrame(draw);
+    if (next.some(w => w.start)) animationFrame = requestAnimationFrame(animateTraffic);
   }
 
   function drawDraftHorse(stride) {
@@ -1502,9 +1528,11 @@ document.addEventListener("DOMContentLoaded", () => {
           y = py+(target.y-py)*progress;
         }
       }
+      if (x < -48 || y < -48 || x > canvas.width+48 || y > canvas.height+48) continue;
       const angle = Math.atan2(b.y-a.y,b.x-a.x);
       ctx.save();
-      ctx.translate(x-7*Math.sin(angle),y+7*Math.cos(angle));
+      if (wagon.ship) ctx.translate(x,y);
+      else ctx.translate(x-7*Math.sin(angle),y+7*Math.cos(angle));
       const scale = clamp(.84 * Math.sqrt(state.view.scale), .8, 1.35);
       if (wagon.danger && wagon.own && !wagon.arriving) {
         ctx.fillStyle = "#8b2e21";
@@ -1557,7 +1585,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (progress < 1 && wagons.some(w => w.start)) {
       cancelAnimationFrame(animationFrame);
-      animationFrame = requestAnimationFrame(draw);
+      animationFrame = requestAnimationFrame(animateTraffic);
     }
   }
 
@@ -1592,7 +1620,28 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.restore();
   }
 
+  // Only traffic moves between simulation frames. Save the painted map
+  // once per animation and invalidate it on every ordinary map redraw.
+  const scenery = document.createElement("canvas");
+  let sceneryReady = false, mapFrame = 0;
+  function animateTraffic() {
+    animationFrame = 0;
+    if (mapFrame) return; // The scheduled redraw will paint and reschedule traffic.
+    if (!sceneryReady || canvas.width !== scenery.width || canvas.height !== scenery.height) {
+      draw();
+      return;
+    }
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(scenery,0,0);
+    drawTraffic();
+  }
+  function scheduleMap() {
+    if (!mapFrame) mapFrame = requestAnimationFrame(draw);
+  }
   function draw() {
+    if (mapFrame) cancelAnimationFrame(mapFrame);
+    mapFrame = 0;
+    sceneryReady = false;
     resizeCanvasIfNeeded();
     frameRect = computeImageRect();
     try { paintMap(); } finally { frameRect = null; }
@@ -1628,10 +1677,22 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const p of state.details.values()) {
       for (const march of p.marches || []) drawMarch(march);
     }
+    if (canvas.width && canvas.height && performance.now()-started < 480 && wagons.some(w => w.start)) {
+      if (scenery.width !== canvas.width) scenery.width = canvas.width;
+      if (scenery.height !== canvas.height) scenery.height = canvas.height;
+      const background = scenery.getContext("2d");
+      background.clearRect(0,0,canvas.width,canvas.height);
+      background.drawImage(canvas,0,0);
+      sceneryReady = true;
+    }
+    drawTraffic();
+    placeFlags();
+  }
+
+  function drawTraffic() {
     drawWagons();
     drawFleet();
     if (marchPreview) drawMarch(marchPreview);
-    placeFlags();
   }
 
   function drawMarch(march) {
@@ -1694,7 +1755,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function panBy(dx, dy) {
     state.view.offset.x += dx;
     state.view.offset.y += dy;
-    draw();
+    scheduleMap();
   }
 
   function renderHover() {
@@ -1846,8 +1907,8 @@ document.addEventListener("DOMContentLoaded", () => {
       hoverProvinceId = nextId;
       tooltip.hidden = true;
       clearTimeout(hoverTimer);
-      if (redraw) draw();
-      if (nextId) hoverTimer = setTimeout(renderHover, 270);
+      if (redraw) scheduleMap();
+      if (nextId) hoverTimer = setTimeout(renderHover, 120);
     }
     if (!tooltip.hidden) positionTooltip(evt);
   }
@@ -2028,7 +2089,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const changed = state.selected !== event.detail.selected || marchPreview;
       state.selected = event.detail.selected;
       marchPreview = null;
-      if (changed) draw();
+      if (changed) scheduleMap();
       return;
     }
     ocean = new Map(JSON.parse(document.getElementById("ocean-data").textContent).map(s => [s.id,s]));
