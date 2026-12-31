@@ -29,7 +29,7 @@ def front(a, b, pact, turn, *, reports_for=None):
     start = war.get("since",0)
     joined = war.get("joined",{})
     weeks = max(0,(turn-start)//WEEK)
-    losses, wins = Counter(), Counter()
+    losses, wins, failures = Counter(), Counter(), Counter()
     def side(name):
         return a if name in own_side else b if name in other_side else None
     for battle in db.battles.find():
@@ -42,6 +42,8 @@ def front(a, b, pact, turn, *, reports_for=None):
         if reports_for and reports_for.intersection([y, *present]):
             reports.append(battle)
         attacking = side(present[0])
+        if not battle["won"] and (len(present)>1 or sum((battle.get("attacking") or {}).values())>=100):
+            failures[attacking]+=1
         wins[attacking if battle["won"] else side(y)] += 1
         losses[attacking] += sum(attackers[h] for h in present)
         losses[side(y)] += battle["lost_d"]
@@ -65,16 +67,19 @@ def front(a, b, pact, turn, *, reports_for=None):
                 lost.append(p)
     land = 25*(changed[a]-changed[b])
     score = max(-100,min(100,battles+land))
-    own = min(100, 3*weeks + round(4*losses[a]/100) + 12*occupied_count[b])
-    enemy = min(100, 3*weeks + round(4*losses[b]/100) + 12*occupied_count[a])
+    own = min(100, round(4*losses[a]/100) + 12*occupied_count[b])
+    enemy = min(100, round(4*losses[b]/100) + 12*occupied_count[a])
     leverage = max(0,min(100,score + (enemy-own)//2))
     prisoners = [r for r in db.captives.find() if
                  (r["holder"]==a and r["owner"] in other_side) or (r["owner"]==a and r["holder"] in other_side)]
-    power = conflicts.power_map()
+    from game.front_power import front_power
+    power = front_power(own_side,other_side)
+    from game.war_outlook import signals
+    outlooks=(signals(own_side,other_side,failures[a]),signals(other_side,own_side,failures[b]))
     return dict(reports=sorted(reports, key=lambda r:r.get("turn",0), reverse=True)[:20], conquered=conquered,available=available(b,own_side),concessions=available(a,other_side),
                 side=own_side, opposition=other_side, leader=own_side[0]==a,
                 strength=conflicts.total(own_side,power), enemy_strength=conflicts.total(other_side,power),
-                weeks=weeks, wins=wins[a], defeats=wins[b], losses=losses[a], enemy_losses=losses[b],
+                outlooks=outlooks, weeks=weeks, wins=wins[a], defeats=wins[b], losses=losses[a], enemy_losses=losses[b],
                 battles=battles, land=land, held=held, lost=lost, score=score, own=own, enemy=enemy,
                 leverage=leverage, prisoners=prisoners, purse=max(0,int(house(b).get("treasury",0))))
 
@@ -181,16 +186,14 @@ def cost(offer):
 
 def acceptable(offer,view,b):
     from game.accords import plan
-    council=plan(b)
-    traits=council.get("traits",{})
-    pressure=(view["score"]*.7+view["enemy"]*.6-view["own"]*.25+
-              20*(view["strength"]-view["enemy_strength"])/max(1,view["enemy_strength"]+view["strength"])+
-              20*bool(council.get("emergency"))+(50-traits.get("pride",50))*.2)
+    from game.negotiation import margin
+    from game.diplomacy import treaty
+    opponent = view["side"][0]
+    pressure = margin(view, plan(b), opponent, treaty(opponent,b), reverse=True)
     if offer.get("quantity") or offer.get("weekly"):
         available=sum(p.get("stockpiles",{}).get(offer["good"],0) for p in view["available"] if p["house"]==b)
         if available<offer["quantity"]+offer["weekly"]*TRIBUTE_WEEKS:
             return False
-    pressure+=min(15,5*len(list(db.house_relations.find({"house":b,"relation":"war"}))))
     return cost(offer)<=pressure and offer["gold"]<=view["purse"]
 
 

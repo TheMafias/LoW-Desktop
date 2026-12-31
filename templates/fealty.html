@@ -4,6 +4,16 @@
 <button>{{ label }}</button>
 </form>
 {% endmacro %}
+{% macro inducements(enemy) %}
+<details><summary>Offer terms for joining</summary>
+<label>Payment on joining<select name="good"><option>Gold</option>{% for g in resources %}<option>{{ g }}</option>{% endfor %}</select></label>
+<label>Amount<input type="number" name="amount" min="0" value="0"></label>
+<label>Promise land if acquired<select name="promise"><option value="">None</option>
+{% for p in provinces if p.house==enemy.name and not p.is_sea and not p.occupation %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="wedding" value="1"> Mutual marriage pact on joining</label>
+<small>Pairs the first eligible unmarried adult of each house. The invited house commands its own forces.</small>
+</details>
+{% endmacro %}
 {% macro recovery(h) %}
 {% if h.get('recovery_until',0)>today %}
 <small class="loss">Rebellion fatigue until {{ day_label(h.recovery_until) }} · Banners are less likely to support another revolt.
@@ -38,6 +48,7 @@
 <option value="{{ v.id }}">{{ v.name }} · {{ v.rank }}{{ ' · Borders enemy' if v.name in front.adjacent }} · {{ v.allegiance }} allegiance</option>
 {% endfor %}
 </select></label>
+{{ inducements(front.enemy) }}
 <button>Call banners against {{ front.enemy.name }}</button>
 </form>
 {% else %}<small>No houses available to answer this call.</small>{% endif %}
@@ -49,6 +60,7 @@
 {% endif %}
 {% if player.summons %}
 {% set call=player.summons %}
+{% if call.offer %}<p>{{ call.offer.summary }}</p>{% endif %}
 <div class="item"><strong class="loss">{{ f.peers[call.liege].name }} calls your banners</strong>
 <p>Join the war against {{ f.peers[call.enemy].name }} by {{ day_label(call.due) }}. You command your own troops. Your reply is required. AI vassals weigh allegiance to their lord against the king’s legitimacy and their trust in him.</p>
 {% if decree and decree.allies %}<p>Your side · {{ decree.allies|join(', ') }}<br>Opposition · {{ decree.opponents|join(', ') }}</p>{% endif %}
@@ -128,7 +140,8 @@
 {% elif v.service_until|default(0)>today %}<small>Next call {{ day_label(v.service_until) }}</small>
 {% else %}{% for enemy in f.calls[v.id] %}
 {% set cost=f.banner_costs[enemy.id] %}
-{% if cost %}<small class="loss">{{ 'Weaker' if cost==10 else 'Equal' }} enemy · −{{ cost }} allegiance from each vassal, once per war.</small>{% endif %}{{ order('call','Call banners against ' ~ enemy.name,v.id,enemy.id) }}{% else %}{% if f.defenses %}<small>Use Defend the Crown above for royal summons.</small>{% else %}<small>No eligible war for this oath.</small>{% endif %}{% endfor %}{% endif %}
+{% if cost %}<small class="loss">{{ 'Weaker' if cost==10 else 'Equal' }} enemy · −{{ cost }} allegiance from each vassal, once per war.</small>{% endif %}<form method="post" action="/api/fealty/call"><input type="hidden" name="target" value="{{ v.id }}"><input type="hidden" name="enemy" value="{{ enemy.id }}">
+{{ inducements(enemy) }}<button>Call banners against {{ enemy.name }}</button></form>{% else %}{% if f.defenses %}<small>Use Defend the Crown above for royal summons.</small>{% else %}<small>No eligible war for this oath.</small>{% endif %}{% endfor %}{% endif %}
 {% if v.terms_until|default(0)>today %}<p>Terms locked until {{ day_label(v.terms_until) }}</p>
 {% else %}<form action="/api/fealty/terms" method="post"><input type="hidden" name="target" value="{{ v.id }}">
 <label>Annual dues<select name="rate">{% for rate in f.rates %}<option value="{{ rate }}" {{ 'selected' if rate==v.dues|default(20) }}>{{ rate }}%</option>{% endfor %}</select></label>

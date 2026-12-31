@@ -160,6 +160,18 @@ def diplomatic_envoy():
         return jsonify(messages=[str(exc)],retry=True)
 
 
+@map_routes.route("/api/regional-market", methods=["GET","POST"])
+def regional_board():
+    from game.regional_market import panel
+    try:
+        with db.transaction():
+            player=_get_user_house()
+            if not player:abort(403)
+            return jsonify(panel(player,request.form))
+    except (ValueError,TypeError) as exc:
+        return jsonify(error=str(exc)),400
+
+
 @map_routes.post("/api/trade/offers/<key>")
 def trade_response(key):
     decision = request.form.get("decision")
@@ -167,12 +179,22 @@ def trade_response(key):
         abort(400)
     try:
         if decision=="suggest":
-            from game.requests import pending
+            from game.envoys import pending_trade
             with db.transaction():
-                return jsonify(messages=[pending(key,request.form,db.campaign.find_one()["turn"])])
+                return jsonify(messages=[pending_trade(key,request.form,db.campaign.find_one()["turn"])])
         message = answer_trade_offer(key, decision in ("accept","preview","suggest"), request.form,
                                      preview=decision=="preview", cancel=decision=="cancel")
         return jsonify(message if isinstance(message,dict) else dict(messages=[message]))
+    except ValueError as exc:
+        return jsonify(messages=[str(exc)],retry=True)
+
+
+@map_routes.post("/api/allies/dispatch/<pid>")
+def dispatch_allied_aid(pid):
+    from game.ally_supply import dispatch
+    try:
+        with db.transaction():
+            return jsonify(messages=[dispatch(pid,request.form)])
     except ValueError as exc:
         return jsonify(messages=[str(exc)],retry=True)
 
@@ -950,6 +972,14 @@ def province_queue_command(province_id):
         return jsonify(messages=["Secure the occupation before recruiting or changing buildings."], retry=True)
     if details.get("siege") and command_type == "march":
         return jsonify(messages=["The roads are blocked. Order a sortie from the town panel."], retry=True)
+    if command_type=="raise_levy":
+        from game.levies import raise_levy
+        try:
+            with db.transaction():
+                message = raise_levy(province_id,house["name"],db.campaign.find_one({"_id":"info"})["turn"])
+            return jsonify(messages=[message])
+        except ValueError as exc:
+            return jsonify(messages=[str(exc)],retry=True)
     if command_type=="storage":
         from game.storehouse import order
         try:
@@ -1139,9 +1169,16 @@ def province_queue_command(province_id):
         paths = army_routes(province_id, house["name"], graph, {}, owners, militia=militia)
         if destination.get("house") != house["name"] and not can_join(house["name"],destination):
             return jsonify(messages=["Join only against a wartime enemy and alongside non-hostile besiegers."], retry=True)
-        if target not in paths:
-            return jsonify(messages=[
-                                     "No permitted land route. Check borders and diplomacy."])
+        if request.form.get("by_sea")=="1":
+            from game import troop_transport, sea_supply
+            from helpers.units_helper import load_all_units as transport_units
+            net = sea_supply.Shipping({p["id"]:p for p in db.province_details.find()})
+            if target not in troop_transport.routes(net,province_id,house["name"],army["force"],
+                                                     transport_units(),paths,key,[target]):
+                return jsonify(messages=["Sea passage unavailable. Check ships, stores and access."])
+            payload["by_sea"]=True
+        elif target not in paths:
+            return jsonify(messages=["No permitted route. Check borders and diplomacy."])
         payload.update(army_id=key, tactic=request.form.get("tactic") if request.form.get("tactic") in ("siege","assault") else None, force=army["force"], to_province_id=target, target_house=destination.get("house"),
                        attack=get_house_relation(house["name"], destination.get("house")) == "war")
     else:
@@ -1779,7 +1816,13 @@ def war_orders(house_id):
         try:
             if order != "ransom" and pact.get("vote"):
                 raise ValueError("Only war leaders can negotiate the shared treaty.")
-            if order == "ransom":
+            if order == "operation":
+                from game.operations import action as operation_action
+                message = operation_action(pact,request.form,turn)
+            elif order == "objective":
+                from game.war_objectives import publish as publish_objective
+                message = publish_objective(pact,request.form,turn)
+            elif order == "ransom":
                 row = next((r for r in view["prisoners"] if r["_id"] == request.form.get("group")),None)
                 if not row:
                     raise ValueError("These prisoners have already been released.")

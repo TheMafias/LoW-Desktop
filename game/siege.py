@@ -21,6 +21,8 @@ def participants(siege):
 
 
 def can_join(owner, town):
+    if town.get("fogged") and town.get("siege"):
+        return False
     siege = town.get("siege")
     if not siege:
         return True

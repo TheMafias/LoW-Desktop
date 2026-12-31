@@ -1,5 +1,6 @@
 <div id="army-overview">
-<nav class="command-tabs"><button data-army-tab="forces">Armies</button><button data-army-tab="towns">Garrisons</button></nav>
+<nav class="command-tabs"><button data-army-tab="forces">Armies</button><button data-army-tab="towns">Garrisons</button><button data-army-tab="aid">Allied supply</button></nav>
+<div data-army-page="aid" hidden>{% include "allied_supply.html" %}</div>
 {% set deployed=namespace(n=0) %}{% for a in field_armies %}{% set deployed.n=deployed.n+a.force.values()|sum %}{% endfor %}
 <div class="command-stats">
 <span>Total soldiers<strong>{{ number(army) }}</strong></span><span>In armies<strong>{{ number(deployed.n) }}</strong></span>

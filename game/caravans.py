@@ -252,7 +252,7 @@ def freight_plan(market=None, *, commit=False, logistics=None, departures=None, 
             route_key = (pos,target,trip["sender"],trip["receiver"],bool(trip.get("aid")))
             if route_key not in tails:
                 tails[route_key] = customs.path(places,graph,sea,pos,target,trip["sender"],wars,wars[None],
-                    risk_for=lambda x,y:(3 if trip.get("aid") else 8)*logistics.crossing(x,y,trip["sender"],trip["receiver"])[1])
+                    risk_for=lambda x,y:(3 if trip.get("aid") else 8)*logistics.known_risk(x,y,trip["sender"],trip["receiver"]))
             tail = tails[route_key]
             if not tail:
                 continue
@@ -267,7 +267,7 @@ def freight_plan(market=None, *, commit=False, logistics=None, departures=None, 
         if trip.get("ships"):
             if blockaded(trip, places, coast, logistics):
                 escort=sum(f["count"] for f in coast.state["fleets"] if f["position"]==source)
-                blocks=waters.guards(coast.state,trip["sender"],escort)
+                blocks=waters.known_guards(coast,trip["sender"],escort,trip["path"][trip["step"]:trip["step"]+2])
                 pos=trip["path"][trip["step"]]
                 start=coast.get(source) if pos==source else pos
                 route=waters.paths(coast.nodes,start,blocks).get(coast.get(target)) if start in coast.nodes and start not in blocks else None

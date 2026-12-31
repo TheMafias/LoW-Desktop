@@ -590,16 +590,13 @@ def realm_context(world, provinces):
         if not current or current["id"] not in visible:
             continue
         owner = column["owner_house"]
-        path = column["route"][column["route_step"]:]
-        # Spotting a foreign column never reveals its entire planned route.
-        if owner not in scouts:
-            path = path[:2] if len(path)>1 and path[1] in visible else path[:1]
+        path = visibility.army_path(column,visible,scouts)
         progress = column["progress"] if len(path)>1 else 0
         key = column["army_id"]
         banners[key] = dict(id=key, name=column.get("army_name") or f"{owner} Army",
                             owner_house=owner, house=by_house.get(owner), force=column["force"],
                             pid=current["id"], own=owner in names, path=path, progress=progress,
-                            moving=True, screened=owner not in scouts, besieging=column.get("besieging"), weeks=column["weeks"], attack=column.get("attack"))
+                            moving=True, operation=column.get("operation"), voyage=column.get("voyage"), screened=owner not in scouts, besieging=column.get("besieging"), weeks=column["weeks"], attack=column.get("attack"))
         current.setdefault("marches", []).append({
             "hostile": column in incoming, "path": path, "attack": column.get("attack", False),
             "weeks": column["weeks"] if owner in names and panel=="army" and request.args.get("army")==key else None,
@@ -686,6 +683,11 @@ def realm_context(world, provinces):
         data["march_options"] = {pid:dict(path=path,weeks=ceil(travel.points(path,index)/speed))
                                  for pid,path in paths.items()
                                  if not index[pid].get("siege") or can_join(owner,index[pid])}
+        from game import troop_transport, sea_supply
+        net = sea_supply.Shipping(index)
+        for pid,trip in troop_transport.routes(net,active["pid"],owner,active["force"],units,paths,active["id"]).items():
+            data["march_options"][pid]=dict(path=[active["pid"],pid],weeks=trip["weeks"],sea=True,
+                load=trip["load"],sail=trip["sail"],unload=trip["unload"],ships=trip["ships"],size=trip["size"])
         if data["pending_march"]:
             plan = data["march_options"].get(data["pending_march"]["payload"]["to_province_id"])
             if plan:
@@ -712,7 +714,6 @@ def realm_context(world, provinces):
                 petitions=[r for r in db.envoys.find() if r["actor"] in names or r["recipient"] in names],
                 regulations=list(db.restrictions.find()),passages=list(db.passages.find()),
                 assistance=[s for s in db.subsidies.find() if s["actor"] in names or s["recipient"] in names],
-                bookings=[r for r in db.purchases.find() if r["buyer"] in names],
                 pending_bids=[r for r in db.trade_offers.find() if r.get("awaiting") and participants(r)&names],
                 promises=[r for r in db.promises.find({"status":"pending"}) if {r["actor"],r["recipient"]}&names],
                 directives=[r for r in db.directives.find() if {r["issuer"],r["warden"],r["subject"]}&names],
@@ -925,6 +926,10 @@ def realm_context(world, provinces):
                     own_side, opposition = conflicts.sides(player["name"],name,record)
                     house["front_id"] = next(h["id"] for h in houses if h["name"]==opposition[0])
                     if name==opposition[0]:
+                        from game.war_objectives import panel as campaign_panel
+                        house["campaign"] = campaign_panel(own_side,opposition,index)
+                        from game.operations import panels as operation_panel
+                        house["rallies"] = operation_panel(own_side,opposition,player["name"],index)
                         house["front"] = front(player["name"],name,record,turn,reports_for=names)
                         house["aggressor"] = treaty(own_side[0],name).get("aggressor")
                         house["war_reason"] = REASONS.get(treaty(own_side[0],name).get("reason"))
@@ -1050,7 +1055,7 @@ def realm_context(world, provinces):
     data["wagons"] = [dict(id=t["_id"], progress=travel.position(t,index), ship=bool(t.get("ships")), path=t["path"][t["step"]:t["step"]+2],
                            danger=bool(t["blockaded"] or t["threat"] and not t["threat"]["guarded"]), own=t["sender"] in names)
                       for t in trips if visibility.visible_cargo(t,names,visible)]
-    data["wagons"].extend(dict(id=t["_id"],progress=travel.position(t,index),military=True,ship=False,path=t["path"][t["step"]:t["step"]+2],
+    data["wagons"].extend(dict(id=t["_id"],progress=travel.position(t,index),military=True,ship=bool(t.get("ships")),path=t["path"][t["step"]:t["step"]+2],
                                own=t["owner"] in names,danger=False) for t in logistics.convoys if len(t["path"])>t["step"]+1
                                and visibility.visible_cargo(t,names,visible))
     garrisons = []
@@ -1082,6 +1087,7 @@ def realm_context(world, provinces):
         data["merchants"] = merchants
         for deal in data["agreements"]:
             actor = next(iter(participants(deal) & names))
+            deal["weeks_left"] = max(0,(trade_terms.expiry(deal)-turn)//WEEK)
             deal["penalty"] = trade_terms.next_penalty(deal,actor,turn)["impact"]
         data["trade_reserves"] = {p["id"]:dict(name=p["name"],stock=p["stockpiles"],net=p["net"])
                                   for p in settlements if p["owned"]}
@@ -1189,6 +1195,13 @@ def realm_context(world, provinces):
         for town in bases:
             town["garrison"] = roster(index[town["id"]],town["house"] if town["owned"] else player["name"])[1]
         if base and base["owned"]:
+            from game import ally_supply
+            routes,space = ally_supply.options(logistics,base["id"])
+            data.update(aid_routes=routes,aid_capacity=space,aid_goods=ally_supply.GOODS,
+                        aid_trips=[t for t in logistics.convoys if t.get("aid_for") and not t.get("returning")
+                                   and t.get("aid_home")==base["id"]],
+                        aid_received=[r for r in db.aid_deliveries.find({"donor":base["house"]})],
+                        aid_stock=(logistics.shipping.aid.get(base["id"],{}) if hasattr(logistics,"shipping") else {}))
             from game.recruitment import queue_view
             data["training_rows"], data["barracks_version"] = queue_view(base,"barracks")
             data["yard"] = naval.yard(base)

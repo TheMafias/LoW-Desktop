@@ -40,16 +40,10 @@
     {% else %}{{ route_card(r) }}{% endif %}
   </div>
   {% endfor %}
-  {% for t in pair.contracts %}
-  <div class="route-leg">
-    <strong>{{ town(t.origin) }} → {{ town(t.destination) }}</strong>
-    <small>{{ number(t.amount) }} {{ t.resource }} for {{ exchange(trade_terms.payments(t)) }} per week · {{ trade_terms.remaining(t) }} shipments left</small>
-  </div>
-  {% endfor %}
-  <div class="route-links">
-    {% if pair.routes and a.owned and b %}<button type="button" data-pair-from="{{ pair.source }}" data-pair-to="{{ pair.dest }}">Manage shipments ›</button>{% endif %}
-    {% if pair.contracts %}<button type="button" data-show="Agreements">View agreements ›</button>{% endif %}
-  </div>
+  {% with agreements=pair.contracts %}{% include 'trade_agreements.html' %}{% endwith %}
+  {% if pair.routes and a.owned and b %}
+  <div class="route-links"><button type="button" data-pair-from="{{ pair.source }}" data-pair-to="{{ pair.dest }}">Manage shipments ›</button></div>
+  {% endif %}
 </details>
 {% else %}<small>No {{ heading|lower }} weekly shipments.</small>{% endfor %}
 {% endfor %}

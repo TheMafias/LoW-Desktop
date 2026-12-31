@@ -267,9 +267,10 @@ def pending_decree():
         from game.conflicts import sides
         from game.diplomacy import REASONS
         ours, theirs = sides(lord["name"], enemy["name"], war)
+        from game.war_offers import describe
         return dict(allies=ours, opponents=theirs, cause=REASONS.get(war.get("reason"),"War"),
                     aggressor=war.get("aggressor"), issuer=("King " if lord.get("royal") else "Warden ") + "of House " + lord["name"],
                     title="Join the war against House " + enemy["name"],
                     terms=f"Join under your own command for +8 allegiance to {lord['name']}. "
-                          f"Refusal costs {refusal_cost(player)} allegiance.",
+                          f"Refusal costs {refusal_cost(player)} allegiance." + describe(call.get("offer",{})),
                     endpoint="/api/fealty/", choices={"accept":"Join war", "refuse":"Refuse"}, fields={})

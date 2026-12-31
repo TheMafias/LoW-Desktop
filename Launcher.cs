@@ -5,6 +5,7 @@ using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("Lords of War")]
 [assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("0.1.47.0")]
 
 internal static class Launcher {
     [STAThread]

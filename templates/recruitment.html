@@ -29,12 +29,20 @@
 {% for label in ('Barracks','Port') %}<button type="button" data-facility="{{ label }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}
 </nav>
 <div data-catalog="Barracks">
+{% if active_wars and not focus.occupation %}
+{% if focus.levy_owner %}<small>Levies raised ? {{ focus.levy_unrest }} unrest</small>
+{% else %}
+<form method="post" action="{{ origin }}">{{ order('raise_levy') }}
+<button type="submit" {% if focus.population < 10 %}disabled{% endif %}>Raise {{ [100,(focus.population//10)|int]|min }} emergency levies</button>
+<small>Once per province during war. Takes 10% of residents, up to 100. Unrest grows every four weeks. Survivors return after peace.</small></form>
+{% endif %}
+{% endif %}
 {% if focus.occupation %}<p>Recruitment opens after permanent conquest.</p>
 {% elif not focus.capacity %}<button class="link" data-panel="build" data-province="{{ focus.id }}" data-tab="Military">Build barracks to train troops →</button>
 {% else %}
 <h2>Recruit troops <em>{{ number(focus.population) }} residents</em></h2>
 <small>{{ focus.capacity }} training slot{{ 's' if focus.capacity!=1 }} · 100 soldiers per order</small>
-{% for uid,u in units.items() %}
+{% for uid,u in units.items() if uid!="levy" %}
 <div class="recruit-card">
 <details class="unit-stats"><summary><span>{{ u.name }}</span><small>{{ u.training_time_ticks }}w · {{ costs(u.training_cost)|title }}</small></summary>
 <small>Requires 100 {{ units[u.prerequisite].name if u.prerequisite else "residents" }}</small><div class="line">Health <b>{{ u.hp_per_unit }} HP</b></div>

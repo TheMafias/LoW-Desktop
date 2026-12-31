@@ -144,7 +144,6 @@
 {% if managing and focus.owned and not inline_town %}<button data-panel="province" data-province="{{ focus.id }}" title="Back to {{ focus.name }}">‹</button>
 {% endif %}
 <h1>{{ titles['province'] if panel=='trade' and inline_town else titles[panel] }}</h1>
-<button data-close title="Hide panel">×</button>
 </div>
 {% if inline_town %}
 <section id="town-window" aria-labelledby="town-title">
@@ -201,8 +200,8 @@
 {% elif a.moving %}
 <h2>{{ 'Attacking' if a.attack else 'Marching to' }} {{ index[a.path[-1]].name }}</h2>
 <small>{% for pid in a.path %}{{ index[pid].name }}{{ " → " if not loop.last }}{% endfor %}</small>
-<p>{{ a.weeks }} week{{ "s" if a.weeks != 1 }} remaining</p>
-{% if a.own %}<form method="post" action="/api/armies/{{ a.id }}/halt"><button>Halt here</button></form>{% endif %}
+<p>{% if a.operation and not a.weeks %}At rally · {% endif %}{% if a.voyage %}{{ a.voyage.phase }} · {{ a.voyage.ships }} ships · {% endif %}{{ a.weeks }} week{{ "s" if a.weeks != 1 }} remaining</p>
+{% if a.own %}<form method="post" action="/api/armies/{{ a.id }}/halt"><button>{{ "Return to port" if a.voyage else "Halt here" }}</button></form>{% endif %}
 {% elif pending_march %}
 <p class="gain">Departing next week · {{ index[pending_march.payload.to_province_id].name }}</p>
 {% if queued_route %}<strong>{{ queued_route.weeks }} weeks of travel</strong>
@@ -217,7 +216,7 @@
 
 <form id="map-march" method="post" action="{{ url_for('map_routes.province_queue_command',province_id=a.pid) }}">
 <label>On reaching enemy land<select name="tactic"><option value="siege">Siege · blockade and bombard</option><option value="assault">Assault · attack immediately</option></select></label>
-{{ order('march') }}<input type="hidden" name="army_id" value="{{ a.id }}"><input type="hidden" name="to_province_id">
+{{ order('march') }}<input type="hidden" name="army_id" value="{{ a.id }}"><input type="hidden" name="to_province_id"><input type="hidden" name="by_sea" value="0">
 <div id="march-preview" hidden aria-live="polite">
 <h2><span id="march-target"></span> <em id="march-time"></em></h2>
 <div class="item"><strong id="march-stops"></strong><small id="march-arrival"></small></div>

@@ -37,7 +37,7 @@ def sea_paths(coast,origin,places,cache):
         blocks={}
         if any(f['blockade'] for f in coast.state['fleets']):
             escort=sum(f['count'] for f in coast.state['fleets'] if f['position']==origin)
-            blocks=waters.guards(coast.state,places[origin]['house'],escort)
+            blocks=waters.known_guards(coast,places[origin]['house'],escort)
         routes=waters.paths(coast.nodes,start,blocks) if start and start not in blocks else {}
         cache[origin]=routes
     return cache[origin]
@@ -159,7 +159,6 @@ def investment(places,houses,plans,graph,coast,turn):
     towns,ports=groups(places,houses,coast,False)
     prices=load_trade_prices().get('prices',{})
     ports.update(hubs)
-    graph,_=roads(places)  # Same routes as the plain borders, but remembers its searches.
     sea={pid:False for pid in places}; rc={}; sc={}
     supply={}; demand={}; balance={}
     for a,ids in towns.items():
@@ -207,7 +206,8 @@ def investment(places,houses,plans,graph,coast,turn):
             # Include likely first/last mile costs: proportion held/needed away from hub.
             local=sum(min(out[g],max(0,p['stockpiles'].get(g,0)-report.get('targets',{}).get(g,0))) for g in out)
             offshore=max(0,1-local/max(1,sum(out.values()))) if sum(out.values()) else 0
-            land=land_eta=None
+            land=road(places,graph,sea,src,dst,wars,rc)
+            land_eta=travel.points(land,places) if land else HORIZON
             for kind in reversed(naval.MERCHANTS):
                 spec=naval.SHIPS[kind]; cap=spec['cargo']
                 trips=max(0,(HORIZON-spec['weeks']-port_weeks)//duration)
@@ -217,15 +217,9 @@ def investment(places,houses,plans,graph,coast,turn):
                 if per_trip<cap*.25: continue
                 moved=per_trip*trips
                 mount_savings=moved/3*value(plan,'Mounts',prices)*max(.25,1-.5*offshore)
-                cost=spec['gold']+freight_value(spec['materials'],plan,prices)+portcost+freight_value(spec['upkeep'],plan,prices)*(HORIZON-spec['weeks'])
-                food=min(value(plan,'Food',prices),10)
-                # Skip the road search if even having no road could not pay for the ship.
-                if mount_savings+(moved*.12*2*food+moved*2)-cost<=(best[0] if best else 0): continue
-                if land is None:
-                    land=road(places,graph,sea,src,dst,wars,rc)
-                    land_eta=travel.points(land,places) if land else HORIZON
-                time_value=moved*.12*max(0,min(2,land_eta/max(1,eta)-1))*food
+                time_value=moved*.12*max(0,min(2,land_eta/max(1,eta)-1))*min(value(plan,'Food',prices),10)
                 if not land: time_value+=moved*2
+                cost=spec['gold']+freight_value(spec['materials'],plan,prices)+portcost+freight_value(spec['upkeep'],plan,prices)*(HORIZON-spec['weeks'])
                 gain=mount_savings+time_value-cost
                 # Consider future affordability, but do not actually order an unfundable hull.
                 if gain<=0: continue

@@ -8,7 +8,7 @@ from game.field import raid_rates
 from game import garrisons
 
 
-def border_order(name,towns,plan,graph,land,enemies,allies,units,output,turn):
+def border_order(name,towns,plan,graph,land,enemies,allies,units,output,turn,intel=None):
     traffic=None
     reports=plan["assessment"]["towns"]
     best=None
@@ -48,8 +48,11 @@ def border_order(name,towns,plan,graph,land,enemies,allies,units,output,turn):
             if traffic is None:
                 # Only scan freight when there is a viable border operation.
                 traffic=Counter()
+                if intel is None:
+                    from game.visibility import Intelligence
+                    intel=Intelligence.current(graph)
                 for collection in (db.caravans,db.military_freight):
-                    for t in collection.find():
+                    for t in intel.cargo(name,collection.find()):
                         if t.get("owner",t.get("sender"))!=name:
                             traffic[frozenset(t["path"][t["step"]:t["step"]+2])]+=1
             score=share*benefit+traffic[frozenset((pid,dst))]*15-rate*sum(free.values())*3

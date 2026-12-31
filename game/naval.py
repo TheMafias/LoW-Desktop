@@ -59,17 +59,22 @@ def yard(place):
                 limit=level*RULES["capacity_per_tier"],used=sum(place.get("fleet",{}).values())+len(orders))
 
 
-def passage(coast,origin,target):
-    if origin==target or origin not in coast or target not in coast:
-        return []
-    start,end=coast[origin],coast[target]
+def sea_paths(coast,origin):
+    if origin not in coast:return {}
+    start=coast[origin]
     blocks={}
     if any(f["blockade"] for f in coast.state["fleets"]):
         owner=db.province_details.find_one({"id":origin})["house"]
         escort=sum(f["count"] for f in coast.state["fleets"] if f["position"]==origin)
-        blocks=waters.guards(coast.state,owner,escort)
-    route=waters.paths(coast.nodes,start,blocks).get(end)
-    return [origin]+route+[target] if route and start not in blocks else []
+        blocks=waters.known_guards(coast,owner,escort)
+    return {} if start in blocks else waters.paths(coast.nodes,start,blocks)
+
+
+def passage(coast,origin,target):
+    if origin==target or origin not in coast or target not in coast:
+        return []
+    route=sea_paths(coast,origin).get(coast[target])
+    return [origin]+route+[target] if route else []
 
 
 # The original key stays valid for existing fleets, construction and voyages.
@@ -128,11 +133,22 @@ def load_ships(place, assigned, amount, origin=None):
     return dict(chosen)
 
 
+def troop_reservations(counts):
+    seen=set()
+    for stack in db.unit_movements.find({"status":"moving"}):
+        if stack.get("voyage") and stack["army_id"] not in seen:
+            assign(counts,stack["voyage"])
+            seen.add(stack["army_id"])
+
+
 def physical_busy(trips):
     counts=Counter()
     for t in trips:
         if t.get("merchant_fleet") and not t.get("carrier_secondary"):
             t=dict(t); t.pop("merchant_fleet",None)
+        assign(counts,t)
+    troop_reservations(counts)
+    for t in db.military_freight.find():
         assign(counts,t)
     return counts
 
@@ -141,6 +157,9 @@ def busy(trips):
     from game.merchant_fleets import reserved
     counts = reserved()
     for t in trips:
+        assign(counts,t)
+    troop_reservations(counts)
+    for t in db.military_freight.find():
         assign(counts,t)
     return counts
 

@@ -83,6 +83,8 @@ def armies(records, units):
         army["progress"] = bank / travel.cost(places.get(path[step+1], {})) if step+1 < len(path) else 0
         army.update(army_id=key, force=dict(force), speed=speed, weeks=ceil(remaining / max(speed, 0.1)),
                     stacks=[row["_id"] for row in rows])
+        if army.get("voyage"):
+            army.update(weeks=army["voyage"]["weeks"],progress=0)
         yield army
 
 
@@ -124,6 +126,12 @@ def repatriate_guests():
 
 
 def halt(army, reason, step=None):
+    voyage = army.get("voyage")
+    if voyage and voyage["step"] and not voyage.get("returning"):
+        from game.troop_transport import turn_back
+        return turn_back(army,reason)
+    if voyage and voyage.get("returning"):
+        return ("alert","Already returning to port.",voyage["origin"])
     target = db.province_details.find_one({"id":army["route"][-1]})
     members = participants(target.get("siege")) if target else {}
     if army["army_id"] in members:
@@ -164,6 +172,8 @@ def run_unit_movement_tick():
         if army.get("owner_id") == PLAYER_ID:
             events.append(report)
 
+    joint = {}
+    handled = Counter()
     for army in sorted(columns, key=lambda col: bool(col.get("attack"))):
         owner = army["owner_house"]
         route = army["route"]
@@ -182,14 +192,64 @@ def run_unit_movement_tick():
         if camp.get("siege"):
             stop(army, "Road blocked at the encampment")
             continue
+        if army.get("joint"):
+            joint.setdefault(army["operation"],[]).append(army)
+            continue
+        if army.get("operation") and step==len(route)-1:
+            continue
+        independent = (owner not in controlled and army.get("owner_id")!=PLAYER_ID and
+                       army.get("attack") and not army.get("operation") and
+                       not (army.get("voyage") or {}).get("returning"))
+        if independent:
+            from game.field_command import reconsider
+            reason = reconsider(army,adjacency,units,columns,controlled)
+            if army.get("field_wait"):
+                continue
+            if reason:
+                stop(army,reason)
+                continue
+            route,step = army["route"],army["route_step"]
+            if army.get("operation") and step==len(route)-1:
+                continue
+        if army.get("resupply_stops"):
+            from game.march_supply import check_stop
+            if not check_stop(army,adjacency,units):
+                if independent and army.get("attack"):
+                    reason = reconsider(army,adjacency,units,columns,controlled,short=True)
+                    if reason:
+                        stop(army,reason,step)
+                    continue
+                stop(army,"Insufficient stores for the next supply stop",step)
+                continue
+            route,step = army["route"],army["route_step"]
         bank = army.get("movement_banked", 0) + army["speed"]
+        voyage = army.get("voyage")
+        if voyage:
+            from game import troop_transport, sea_supply
+            landing = db.province_details.find_one({"id":route[-1]})
+            if voyage.get("returning"):
+                if troop_transport.advance(army,handled,camp):
+                    army["voyage"]=None
+                    stop(army,"Transport returned",0)
+                continue
+            if (not landing or landing.get("house")!=army["target_house"]
+                    or not troop_transport.allowed(owner,landing)
+                    or (military_relation(owner,landing.get("house"))=="war")!=army["attack"]
+                    or (landing.get("siege") and not (army["attack"] and can_join(owner,landing)))
+                    or (voyage["phase"]=="Loading" and not sea_supply.secure(camp,owner))):
+                stop(army,"Transport orders no longer valid",0)
+                continue
+            if not troop_transport.advance(army,handled,landing):
+                advanced += 1
+                continue
+            bank = travel.cost(landing)
         if not route or step < 0 or step >= len(route) - 1:
             update_army(army, status="blocked", block_reason="Invalid route")
             continue
         while bank >= 1 and step + 1 < len(route):
             pid = route[step + 1]
             target = db.province_details.find_one({"id": pid})
-            if not target or target.get("is_sea") or pid not in adjacency.get(route[step], ()):
+            if not target or target.get("is_sea") or (not voyage and pid not in adjacency.get(route[step], ())):
                 stop(army, "Route closed", step)
                 break
             host = target.get("house")
@@ -238,6 +298,14 @@ def run_unit_movement_tick():
                     events.append(("alert", message, pid))
                 fights += 1
                 break
+            if not last and pid in army.get("resupply_stops",()):
+                update_army(army,route_step=step,current_province_id=pid,movement_banked=0)
+                advanced += 1
+                break
+            if last and army.get("operation"):
+                update_army(army,route_step=step,current_province_id=pid,movement_banked=0)
+                advanced += 1
+                break
             if last:
                 station(pid, army, army["force"])
                 update_army(army, status="arrived", current_province_id=pid, route_step=step, movement_banked=0)
@@ -249,6 +317,10 @@ def run_unit_movement_tick():
         else:
             update_army(army, route_step=step, current_province_id=route[step], movement_banked=bank)
             advanced += 1
+    for group in joint.values():
+        from game.operations import advance
+        fights += advance(group,adjacency,units,opened,controlled,events)
+        advanced += len(group)
     # Resolve each established siege once, after all this week's arrivals.
     camps = {a["army_id"]:a for a in armies(db.unit_movements.find({"status":"moving","besieging":True}),units)}
     for target in db.province_details.find():

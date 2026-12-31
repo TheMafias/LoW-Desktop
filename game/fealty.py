@@ -2,7 +2,7 @@
 from collections import Counter
 
 from game.combat import strength
-from game import conflicts, contests
+from game import conflicts, contests, war_offers
 from helpers.units_helper import load_all_units
 from game.diplomacy import allegiance, declare_war, royal_defense, treaty
 from game.player import PLAYER_ID
@@ -186,7 +186,7 @@ class Realm:
                    and v.get("service_until",0) <= self.turn
                    and (self.king["name"],v["name"]) not in self.wars
                    and self.can_fight(v,enemy,True)
-                   and conflicts.can_support(v["name"],self.king["name"],enemy["name"],self.turn)]
+                   and conflicts.can_invite(v["name"],self.king["name"],enemy["name"],self.turn)]
         def priority(v):
             warden = v["rank"] == "Warden"
             neighbor = v["name"] in adjacent
@@ -199,20 +199,14 @@ class Realm:
         if any((v.get("summons") or {}).get("liege")==self.king["id"] and
                v["summons"]["enemy"]==enemy["id"] for v in self.active):
             return None
-        # Seek one responding house, plus a second front for a warden revolt.
-        supporters = [self.by_name[w["house"]] for w in db.house_relations.find(
-                      {"target_house":enemy["name"], "relation":"war"})
-                      if w["house"] in self.by_name and w.get("royal_call")==[self.king["id"],war["since"]]]
-        if len(supporters) >= (2 if enemy["rank"]=="Warden" else 1):
-            return None
         options = self.royal_options(war)
         available = [v for v in options["choices"] if v["allegiance"] >= 35
                      and not v.get("revolt_due") and not any(a==v["name"] for a,b in self.wars)]
-        if supporters and any(v["rank"]=="Warden" for v in supporters):
-            available.sort(key=lambda v:v["name"] not in options["adjacent"])
-        return next(iter(available), None)
+        from game.war_needs import MIN_GAIN, assessment
+        needs = assessment(self,war)
+        return next((v for v in needs.rank(available) if needs.scores.get(v["name"],0)>=MIN_GAIN),None)
 
-    def call(self, actor, v, enemy):
+    def call(self, actor, v, enemy, form=None):
         war = self.wars.get((actor["name"],enemy["name"]))
         require((actor["name"],v["name"]) not in self.wars, "A hostile vassal cannot be summoned.")
         royal = royal_defense(actor,war)
@@ -220,8 +214,14 @@ class Realm:
                 (v in self.vassals(actor) and war)), "This war is outside the oath.")
         require(not v.get("summons") and v.get("service_until",0)<=self.turn and self.can_fight(v,enemy,royal),
                 "This house is unavailable, already fighting, or allied.")
-        require(not war.get("secondary") and conflicts.can_support(v["name"],actor["name"],enemy["name"],self.turn),
+        require(conflicts.can_invite(v["name"],actor["name"],enemy["name"],self.turn),
                 "This house is unavailable for the shared war.")
+        if form is None:
+            from game.war_recruitment import pressure
+            from game.war_needs import assessment
+            urgency=pressure(assessment(self,war),*conflicts.sides(actor["name"],enemy["name"],war))
+        offer = (war_offers.prepare(actor["name"],v["name"],enemy["name"],form,self.turn)
+                 if form is not None else war_offers.choose(actor,v,enemy,self.turn,self.plans.get(v["id"],{}),realm=self,urgency=urgency))
         cost = self.banner_cost(actor, enemy)
         if actor["rank"]=="Warden":
             db.house_relations.update_one({"house":actor["name"],"target_house":enemy["name"]},
@@ -231,9 +231,12 @@ class Realm:
             for subject in self.vassals(actor):
                 adjust(subject,-cost,"Unnecessary banner call",self.turn,regional=True)
             consequence = f" Calling against a {'weaker' if cost == 10 else 'matching'} force cost each vassal {cost} allegiance."
-        update(v,summons=dict(liege=actor["id"],enemy=enemy["id"],since=war["since"],due=self.turn+14),
+        if offer:
+            offer["summary"]=war_offers.describe(offer)
+        conflicts.invited(v["name"],actor["name"],enemy["name"])
+        update(v,summons=dict(liege=actor["id"],enemy=enemy["id"],since=war["since"],due=self.turn+14,offer=offer),
                service_until=self.turn+84)
-        return f"{actor['name']} calls {v['name']}’s banners against {enemy['name']}. Answer within two weeks." + consequence
+        return f"{actor['name']} calls {v['name']}’s banners against {enemy['name']}. Answer within two weeks." + war_offers.describe(offer) + consequence
 
     def answer(self, v, accept):
         call = v.get("summons")
@@ -249,6 +252,11 @@ class Realm:
             update(v,service_until=0)
             return f"{v['name']}’s call to arms has lapsed."
         if accept:
+            try:
+                war_offers.honor(lord["name"],v["name"],enemy["name"],call.get("offer",{}),self.turn)
+            except ValueError as exc:
+                update(v,service_until=0)
+                return f"{v['name']}’s call lapsed without penalty. {exc}"
             remember(lord["name"],v["name"],"Answered the banners",15,self.turn,520,True)
             adjust(v,8,"Answered "+lord["name"]+"’s banners",self.turn,regional=not lord.get("royal"))
             message = conflicts.join(v["name"],lord["name"],enemy["name"],self.turn)
@@ -398,7 +406,7 @@ class Realm:
         if action in ("call","arbitrate"):
             require(enemy in self.active,"Choose an active opponent.")
             if action=="call":
-                return self.call(actor,target,enemy)
+                return self.call(actor,target,enemy,form)
             return self.arbitrate(actor,target,enemy)
         if action in ("accept","refuse"):
             return self.answer(actor,action=="accept")
@@ -413,8 +421,8 @@ class Realm:
         calls = {}
         for v in vassals:
             calls[v["id"]] = [self.by_name[b] for (a,b),war in self.wars.items() if a==actor["name"] and (a,v["name"]) not in self.wars
-                              and not war.get("secondary") and not royal_defense(actor,war) and self.may_join(v,self.by_name[b])
-                              and conflicts.can_support(v["name"],actor["name"],b,self.turn)]
+                              and conflicts.recruiting_front(war) and not royal_defense(actor,war) and self.may_join(v,self.by_name[b])
+                              and conflicts.can_invite(v["name"],actor["name"],b,self.turn)]
         costs = {enemy["id"]: self.banner_cost(actor, enemy)
                  for options in calls.values() for enemy in options}
         return dict(merit=contests.merit(self,actor),
@@ -474,29 +482,10 @@ def council(turn):
             war = realm.wars.get((caller["name"],enemy["name"]))
             royal = royal_defense(caller,war)
             if ai or not war or war["since"]!=call["since"] or (not royal and caller!=lord):
-                loyalty = plan.get("views",{}).get(caller["name"],{}).get("loyalty",50)
-                bond = h["allegiance"] if caller.get("royal") else oath_value(h)
-                traits = plan.get("traits",{})
-                loyalty += (traits.get("honor",50)-50)//3
-                if royal and "Win royal favor" in plan.get("ambitions",[]):
-                    loyalty += 18
-                if royal and h.get("resist_king")==king["id"] and h.get("resist_until",0)>turn:
-                    bond -= 25
-                willing = (ai and (royal or enemy["name"] in contacts[h["name"]])
-                           and bond>=35+(50-loyalty)//5
-                           and not any(a==h["name"] for a,b in realm.wars))
-                if willing and royal and enemy["id"]==h.get("overlord_id"):
-                    willing = bond + (king.get("legitimacy",75)-75)//3 >= oath_value(h)
-                if willing and enemy.get("royal") and not caller.get("royal"):
-                    # A local oath competes with loyalty to the sovereign.
-                    views = plan.get("views",{})
-                    royal_trust = views.get(king["name"],{}).get("trust",50)
-                    authority = king.get("legitimacy",75)
-                    oath = bond + (loyalty-50)//3 + (50-royal_trust)//3 + (50-h["allegiance"])//2
-                    if plan.get("emergency"):
-                        oath -= 20
-                    from game.justice import fatigue
-                    willing = oath >= 30 + authority//3 + fatigue(caller,turn)
+                margin = war_offers.banner_margin(caller,h,enemy,plan,royal,turn)
+                willing = (ai and (royal or (war and war.get("secondary")) or enemy["name"] in contacts[h["name"]])
+                           and not any(a==h["name"] for a,b in realm.wars)
+                           and margin+war_offers.bonus(call.get("offer",{}),plan,caller["name"])>=0)
                 response = realm.answer(h,willing)
                 if ai and enemy.get("royal") and h.get("service_until",0)>turn:
                     remember(enemy["name"],h["name"],"Supported rebellion" if willing else "Remained loyal",
@@ -576,7 +565,7 @@ def council(turn):
             elif h["rank"]=="Warden" and h["allegiance"]>=65 and (h["name"],king["name"]) not in realm.wars:
                 report(realm.contest(h,True),king)
         # Avoid a public loss of confidence unless an emergency warrants it.
-        fronts = [w for (a,b),w in realm.wars.items() if a==h["name"] and not w.get("secondary")]
+        fronts = [w for (a,b),w in realm.wars.items() if a==h["name"] and conflicts.recruiting_front(w)]
         def rebellion(war):
             return (h["rank"] == "Warden" and war["target_house"] == king["name"]
                     and war.get("aggressor") == h["name"] and war.get("reason") in ("revolt","succession","crown"))
@@ -594,15 +583,22 @@ def council(turn):
                     break
                 continue
             rally = rebellion(war)
-            if not rally and realm.banner_cost(h, realm.by_name[b]) and not plan.get("emergency"):
+            if not rally and not war.get("secondary") and realm.banner_cost(h, realm.by_name[b]) and not plan.get("emergency"):
                 continue
             available = [v for v in realm.vassals(h) if not v.get("summons") and (a,v["name"]) not in realm.wars and
                          v.get("service_until",0)<=turn and
-                         (v.get("owner_id")==PLAYER_ID or b in contacts[v["name"]]) and
-                         realm.may_join(v,realm.by_name[b]) and conflicts.can_support(v["name"],a,b,turn)]
+                         (war.get("secondary") or v.get("owner_id")==PLAYER_ID or b in contacts[v["name"]]) and
+                         realm.may_join(v,realm.by_name[b]) and conflicts.can_invite(v["name"],a,b,turn)]
             if available:
                 # A challenge to the Crown calls the whole region at once.
-                targets = available if rally else [max(available,key=oath_value)]
+                from game.war_needs import MIN_GAIN, assessment
+                needs = assessment(realm,war)
+                ranked = needs.rank(available)
+                if war.get("secondary") and realm.banner_cost(h,realm.by_name[b]) and not plan.get("emergency"):
+                    ranked = [v for v in ranked if needs.scores.get(v["name"],0)>=5]
+                targets = ranked if rally else [v for v in ranked if needs.scores.get(v["name"],0)>=MIN_GAIN][:1]
+                if not targets:
+                    continue
                 for v in targets:
                     report(realm.call(h,v,realm.by_name[b]),v,urgent=True)
                 break

@@ -194,7 +194,7 @@ def prepare_front(house,towns,plan,prior,options,graph,land,turn,loot):
     if not choices:
         return
     _,pid,base,enemy,defenders,walls=max(choices)
-    weeks=2*travel.cost(land[pid])+3*walls
+    weeks=travel.cost(land[pid])
     required=100*max(1,ceil((defenders*(1.05 if aggressive else 1.35)+50+walls*50)/100))
     food=25*(required//100)*weeks
     r=reports[base]
@@ -295,7 +295,7 @@ def assembled(front,land,reports,units,bold):
     required=ceil(front["required"]*(.85 if bold else 1))
     if sum(force.values())<required:
         return False
-    weeks=2*cost(land[front["target"]])+3*front["walls"]
+    weeks=cost(land[front["target"]])
     if report["stock"].get("Food",0)<report["targets"].get("Food",0):
         return False
     # Rations are already in the campaign reserve. Do not bill them twice.

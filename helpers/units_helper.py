@@ -16,6 +16,8 @@ def load_all_units():
         data = json.load(f)
 
     _units_cache = {unit['id']: unit for unit in data['units']}
+    _units_cache["levy"] = dict(_units_cache["militia"], id="levy", name="Emergency levies",
+                                description="Temporary wartime militia")
     for unit in _units_cache.values():
         unit["weekly_wage"] = {1:1, 2:4, 3:8}[unit["tier"]]
     return _units_cache
@@ -35,6 +37,6 @@ def get_units_list():
     """Return all unit definitions as a sorted list."""
     type_order = {'infantry': 0, 'cavalry': 1, 'ranged': 2, 'support': 3}
     return sorted(
-        load_all_units().values(),
+        (u for u in load_all_units().values() if u["id"]!="levy"),
         key=lambda u: (u.get('tier', 99), type_order.get(u['unit_type'], 99), u['name'])
     )

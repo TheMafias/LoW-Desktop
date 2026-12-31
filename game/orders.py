@@ -85,7 +85,7 @@ def build_command_result(status, message):
     return {"status": status, "message": message}
 
 
-def apply_house_command(command, province_ids, resources, building_by_name, building_by_class_tier, adjacency=None, sea_map=None, turn=None):
+def apply_house_command(command, province_ids, resources, building_by_name, building_by_class_tier, adjacency=None, sea_map=None, turn=None, *, march_plan=None, operation=None):
     command_type = command.get("command_type")
     payload = command.get("payload") if isinstance(command.get("payload"), dict) else {}
     province_id = command.get("province_id")
@@ -227,6 +227,8 @@ def apply_house_command(command, province_ids, resources, building_by_name, buil
             return build_command_result("failed", "Unit type and count are required.")
         all_unit_defs = load_all_units()
         unit_def = all_unit_defs.get(unit_id)
+        if unit_id=="levy":
+            return build_command_result("failed", "Use the wartime levy order.")
         if not unit_def:
             return build_command_result("failed", f"Unknown unit type: {unit_id}.")
         building_effects = calculate_building_effects(details)
@@ -311,8 +313,23 @@ def apply_house_command(command, province_ids, resources, building_by_name, buil
                             {p["id"]: p.get("is_sea") for p in land},
                             {p["id"]: p.get("house") for p in land}, militia="militia" in force)
         path = paths.get(target)
+        stops = []
+        if march_plan and (operation or command.get("owner_id")!=PLAYER_ID):
+            path,stops = march_plan
+            if (path[0]!=province_id or path[-1]!=target or
+                    any(y not in adjacency.get(x,()) for x,y in zip(path,path[1:]))):
+                return build_command_result("failed","Supply route changed.")
+        voyage = None
+        if payload.get("by_sea") and command_type=="march":
+            from game import troop_transport, sea_supply
+            net = sea_supply.Shipping({p["id"]:p for p in land})
+            voyage = troop_transport.routes(net,province_id,house_name,force,catalogue,paths,
+                                            army["id"] if army else None,[target]).get(target)
+            if not voyage:
+                return build_command_result("failed","Sea route, ships or provisions unavailable. Review the march.")
+            path = [province_id,target]
         if not path:
-            return build_command_result("failed", "No permitted land route. Check borders and diplomacy.")
+            return build_command_result("failed", "No permitted route. Check borders and diplomacy.")
         destination = next(p for p in land if p["id"] == target)
         enemy = get_house_relation(house_name, destination.get("house")) == "war"
         if enemy and destination.get("siege"):
@@ -348,8 +365,10 @@ def apply_house_command(command, province_ids, resources, building_by_name, buil
         db.province_details.update_one({"id": province_id}, changes)
         # One record per unit type preserves existing upkeep and old save support.
         army_id = army["id"] if army else command.get("_id") or secrets.token_hex(12)
+        if voyage:
+            troop_transport.embark(army_id,voyage,details)
         for uid, n in force.items():
-            db.unit_movements.insert_one(dict(
+            db.unit_movements.insert_one(dict(operation=operation,voyage=voyage,resupply_stops=stops,
                 army_id=army_id, army_name=army["name"] if army else None, recruit_towns=homes[uid], unit_id=uid, count=n, owner_house=house_name,
                 owner_id=command.get("owner_id"), origin_province_id=province_id,
                 current_province_id=province_id, destination_province_id=target,

@@ -115,6 +115,10 @@ class Store:
                 # Upgrade existing stockpiles before the first forecast or order.
                 with conn:
                     conn.execute("BEGIN")
+                    # The old political status also represents a dishonored pact.
+                    conn.execute("""UPDATE records SET data=json_set(data,'$.pact','mutual')
+                        WHERE (kind='marriages' AND json_extract(data,'$.pact') IN ('offensive','defensive'))
+                        OR (kind='envoys' AND json_extract(data,'$.kind')='marriage')""")
                     for kind,key,data in conn.execute(
                             "SELECT kind,key,data FROM records WHERE kind IN ('province_details','army_supply')").fetchall():
                         row = json.loads(data)

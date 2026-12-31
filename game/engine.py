@@ -659,6 +659,8 @@ def run_tick_job(job_id, selected, requested_by=None, *, day=None):
                         events.extend(tagged(royal_council((day - EPOCH).days), "crown"))
                     decisions = run_council((day - EPOCH).days, replies=key == "replies")
                     if key == "council":
+                        from game.operations import review as operation_review
+                        events.extend(tagged(operation_review((day-EPOCH).days),"military"))
                         events.extend(review_trade_deals((day - EPOCH).days))
                         from game.envoys import initiatives
                         events.extend(initiatives((day-EPOCH).days))
@@ -710,6 +712,9 @@ def run_tick_job(job_id, selected, requested_by=None, *, day=None):
                         }
                     )
                 elif key == "military":
+                    if day:
+                        from game.levies import review as review_levies
+                        review_levies((day-EPOCH).days)
                     from game.naval import advance_shipyards
                     events.extend(tagged(advance_shipyards(), "military"))
                     outcome = run_unit_training_tick()

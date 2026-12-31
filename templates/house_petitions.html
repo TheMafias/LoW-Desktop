@@ -1,11 +1,13 @@
 {% for r in petitions %}<div class="item">
 <strong>{{ r.kind|title }} · {{ r.actor }} → {{ r.recipient }}</strong>
+{% if r.kind=="sponsorship" %}<strong>{{ r.actor }} asks you to offer {{ r.amount }} Gold to {{ r.guest }}. Payment is due only if {{ r.guest }} joins against {{ r.third }}.</strong>{% endif %}
+{% if r.kind=="intervention" %}<strong>{{ r.actor }} will join {{ r.recipient }} against {{ r.third }} if {{ r.recipient }} provides the following terms.</strong>{% endif %}
 <small>{{ r.third or '' }} {{ r.pact or '' }} {{ r.objective or '' }} {{ r.restriction or '' }}
 {% if r.amount %}{{ r.amount }} {{ r.good }} {{ 'per week' if r.weekly }}{% elif r.restriction %}{{ r.good }}{% endif %}
-{% if r.promise %} · {{ index[r.promise].name }} promised{% endif %} · Expires {{ day_label(r.expires) }}</small>
+{% if r.funded_by and r.kind!="sponsorship" %} Funded by House {{ r.funded_by }}.{% endif %}{% if r.wedding %} · Mutual marriage pact between {{ r.match }}{% endif %}{% if r.promise %} · {{ index[r.promise].name }} promised{% endif %} · Expires {{ day_label(r.expires) }}</small>
 <form action="/api/envoys" method="post"><input type="hidden" name="key" value="{{ r._id }}">
 {% if r.counter or r.recipient==player.name %}
 {% if r.kind=='aid' %}<label>Provide<input type="number" min="1" max="{{ r.amount }}" value="{{ r.amount }}" name="partial"></label>{% endif %}
-<div class="inline"><button name="kind" value="accept">Accept</button><button name="kind" value="reject">Refuse</button></div>
+<div class="inline"><button name="kind" value="accept">{{ 'Join war' if r.kind in ('assist','call') and not r.counter else 'Accept' }}</button><button name="kind" value="reject">Refuse</button></div>
 {% if r.counter %}<label>Your price<input type="number" name="amount" min="0" value="{{ r.amount }}"></label><button name="kind" value="revise">Counteroffer</button>{% endif %}
 {% else %}<button name="kind" value="withdraw">Withdraw request</button>{% endif %}</form></div>{% endfor %}

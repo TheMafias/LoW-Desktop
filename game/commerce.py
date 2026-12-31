@@ -62,6 +62,9 @@ def delivery(trip, turn):
     """Keep a bounded ledger of actual foreign deliveries, not orders or previews."""
     if trip["sender"]==trip["receiver"] or "deal_gold" not in trip:
         return
+    if trip.get("resale"):
+        from game.regional_market import arrived
+        arrived(trip,turn)
     key = trip["receiver"]
     history = (db.imports.find_one({"_id":key}) or {}).get("history",[])
     row = dict(turn=turn,departed=trip.get("departed",turn-(len(trip.get("path") or [0])-1)*WEEK),seller=trip["sender"],good=trip["resource"],amount=trip["amount"],

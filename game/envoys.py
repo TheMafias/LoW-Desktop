@@ -1,4 +1,5 @@
 """The weekly diplomatic inbox. Unilateral actions bypass negotiation."""
+from game import war_offers, intervention
 from game import accords as law,customs,conflicts,deals,dynasty
 from game.calendar import date_for,WEEK
 from game.storage import db
@@ -30,7 +31,7 @@ def eligible(name,turn):
 
 
 def marriage(a,b,pact,turn):
-    if pact not in ("political","offensive","defensive","mutual") or law.bond(a,b):
+    if pact!="mutual" or law.bond(a,b):
         raise ValueError("Choose an available marriage arrangement.")
     pair=[a,b]
     matches=[eligible(n,turn) for n in pair]
@@ -64,14 +65,22 @@ def review_marriages():
                     db.dynasties.update_one({"_id":f["_id"]},{"people":f["people"]})
 
 
-def ship(a,b,good,n,turn,relief=False,destination=None,formal=0,peace=None):
+def ship(a,b,good,n,turn,relief=False,destination=None,formal=0,peace=None,*,preview=False):
     if n<=0 or get_house_relation(a,b)=="war":
         raise ValueError("No delivery possible.")
     if good=="Gold":
         if law.house(a).get("treasury",0)<n:
             raise ValueError("Insufficient gold.")
+        if preview:
+            return
         pay(law.house(a),law.house(b),n,"Economic support",turn)
         if relief:
+            if conflicts.comrades(a,b):
+                key = a+"|"+b
+                past = db.war_grants.find_one({"_id":key}) or {}
+                grants = [g for g in past.get("grants",[]) if g["turn"]>turn-84]
+                grants.append(dict(turn=turn,amount=n))
+                db.war_grants.update_one({"_id":key},dict(donor=a,recipient=b,grants=grants),upsert=True)
             customs.delivered(dict(sender=a,receiver=b,amount=n,resource=good,destination=destination,formal=formal),turn)
         return
     if good not in deals.GOODS:
@@ -92,6 +101,8 @@ def ship(a,b,good,n,turn,relief=False,destination=None,formal=0,peace=None):
                 deals.reserve(stock,trip)
             except ValueError:
                 continue
+            if preview:
+                return
             db.province_details.update_one({"id":src},{"stockpiles":stock})
             db.caravans.insert_one(dict(trip,departed=turn,support=relief,formal=formal,peace=peace))
             return
@@ -133,9 +144,7 @@ def relief(row,turn,accepted,n=None):
 
 
 def binding(a,b,enemy):
-    own,foes=conflicts.sides(a,enemy,treaty(a,enemy))
-    role="offensive" if treaty(own[0],foes[0]).get("aggressor") in own else "defensive"
-    if law.bond(a,b).get("pact") in (role,"mutual"):
+    if law.bond(a,b).get("pact") in ("mutual","offensive","defensive"):
         return "marriage"
     if authority(a,b):
         return "feudal"
@@ -180,7 +189,7 @@ def evaluate(row):
         if row["kind"]=="call":
             bond = law.house(b).get("allegiance" if law.house(a).get("royal") else "warden_allegiance",50)
         return willingness(council,a,c,power[a]/max(1,power[c]),len(list(conflicts.participants(b))),
-                           bond,row["amount"]) + 25*bool(row.get("promise"))
+                           bond,0) + war_offers.bonus(row,council,a)
     score=diplomatic_score(council,a,c)
     if row["kind"]=="order":
         score+=law.house(b).get("allegiance" if law.house(a).get("royal") else "warden_allegiance",50)*.7
@@ -196,7 +205,7 @@ def evaluate(row):
     if row["kind"]=="aid":
         score+=traits.get("compassion",50)/3-20+15*obligation(a,b)-40*bool(council.get("emergency"))
     if row["kind"]=="marriage":
-        score-=10*(row["pact"]!="political")
+        score-=10
     return score
 
 
@@ -204,6 +213,12 @@ def validate(r):
     a,b,c,k=r["actor"],r["recipient"],r.get("third"),r["kind"]
     if a==b or not law.house(b) or get_house_relation(a,b)=="war":
         raise ValueError("Choose a different house at peace with you.")
+    if k=="sponsorship":
+        if (law.house(b).get("owner_id")!=PLAYER_ID or not conflicts.can_invite(r["guest"],a,c,0)
+                or r["since"]!=treaty(a,c).get("since")):
+            raise ValueError("That invitation is no longer available.")
+    if k=="intervention":
+        intervention.validate(a,b,c,r["since"])
     if k in ("pressure","order","authorize","assist","call"):
         if c in (a,b) or not law.house(c):
             raise ValueError("Choose a distinct third house.")
@@ -226,7 +241,7 @@ def validate(r):
         raise ValueError("Select a receiving town and amount.")
 
 
-def send(a,b,kind,form,turn):
+def send(a,b,kind,form,turn,*,sponsored=False):
     if kind not in ("access","marriage","aid","pressure","order","call","assist","authorize","leave"):
         raise ValueError("Unknown proposal.")
     third=form.get("third")
@@ -236,21 +251,46 @@ def send(a,b,kind,form,turn):
         raise ValueError("Check resource and amount.")
     row=dict(actor=a,recipient=b,kind=kind,third=third,good=good,amount=amount,
              restriction=form.get("restriction"),town=form.get("town"),cause=form.get("cause"),
-             pact=form.get("pact"),promise=form.get("promise") if kind=="assist" else None,
+             pact="mutual" if kind=="marriage" else None,promise=form.get("promise") if kind=="assist" else None,
              weekly=bool(form.get("weekly")),objective=form.get("objective","")[:120],
              due=turn+law.REPLY,expires=turn+law.LIFETIME,since=treaty(a,third).get("since") if third else None)
+    if kind in ("assist","call"):
+        if not conflicts.can_invite(b,a,third,turn):
+            raise ValueError("That house is unavailable or already invited.")
+        if sponsored and law.house(form["funded_by"]).get("owner_id")==PLAYER_ID and not form.get("approved"):
+            if db.envoys.find_one({"kind":"sponsorship","guest":b,"third":third}):
+                raise ValueError("Funding is already under review.")
+            request=dict(form,actor=a,recipient=form["funded_by"],kind="sponsorship",guest=b,
+                         since=row["since"],due=turn+law.REPLY,expires=turn+law.LIFETIME)
+            validate(request)
+            db.envoys.insert_one(request)
+            return "Funding requested."
+        source=war_offers.payer(a,third,form) if sponsored else a
+        if sponsored:
+            row.update(funded_by=source,approved=bool(form.get("approved")))
+        row.update(war_offers.prepare(source,b,third,form,turn))
+        if form.get("budget_key") and law.house(a).get("owner_id")!=PLAYER_ID:
+            row.update({k:form[k] for k in ("budget_key","price","sponsor")})
     validate(row)
     if db.envoys.find_one({"actor":a,"recipient":b,"kind":kind,"third":third}):
         raise ValueError("A reply is already pending.")
     db.envoys.insert_one(row)
+    if kind in ("assist","call"):
+        conflicts.invited(b,a,third)
     return "Envoy dispatched. Reply due next week."
 
 
 def decide(r,accept,turn,partial=None):
     validate(r)
     a,b,c,k=r["actor"],r["recipient"],r["third"],r["kind"]
+    if k=="sponsorship":
+        if not accept:
+            return "Funding declined."
+        return send(a,r["guest"],"assist",dict(r,approved=True),turn,sponsored=True)
     if k=="aid":
         return relief(r,turn,accept,partial)
+    if k=="intervention":
+        return intervention.resolve(r,accept,turn)
     if not accept:
         if k=="assist" and get_house_relation(a,b)=="ally":
             remember(a,b,"Declined military assistance",-5,turn,52)
@@ -290,16 +330,13 @@ def decide(r,accept,turn,partial=None):
     elif k=="authorize":
         law.authorize(a,c,r["cause"],b,r["objective"],turn)
     elif k in ("assist","call"):
-        if r["amount"] and k=="assist":
-            ship(a,b,r["good"],r["amount"],turn)
+        war_offers.honor(a,b,c,r,turn)
         message=conflicts.join(b,a,c,turn)
         if k=="call":
             remember(a,b,"Honored military alliance",25,turn,104)
         else:
             from game.policies import SETTINGS
             remember(a,b,"Answered military request",SETTINGS["assistance_opinion"],turn,104)
-        if r["promise"]:
-            db.promises.insert_one(dict(actor=a,recipient=b,enemy=c,pid=r["promise"],status="pending"))
         db.service.insert_one(dict(actor=a,recipient=b,enemy=c,kind=k,amount=r["amount"] if r["weekly"] else 0,
                                    good=r["good"],due=turn+WEEK))
         return message
@@ -312,9 +349,38 @@ def envoy_tab(kind):
     return "Economy" if kind in ("aid","pressure","order") else "Military"
 
 
+def pending_trade(key,form,turn):
+    offer=db.trade_offers.find_one({"_id":key})
+    if not offer or offer.get("aid") or offer.get("amends") or not form.get("custom") or offer.get("awaiting") or turn>=offer["expires"]:
+        raise ValueError("This offer is unavailable.")
+    if not any(law.house(n).get("owner_id")==PLAYER_ID for n in deals.participants(offer)):
+        raise ValueError("This offer belongs to another house.")
+    if not 1<=int(form.get("send_amount",offer["amount"]))<=offer["amount"]:
+        raise ValueError("Check the proposed quantity.")
+    db.trade_offers.update_one({"_id":key},{"awaiting":list(form.items(multi=True)),"due":turn+law.REPLY,
+                                        "expires":max(offer["expires"],turn+2*law.REPLY)})
+    return "Terms sent. Expect an answer next week."
+
+
+def review_trade_replies(turn):
+    from werkzeug.datastructures import MultiDict
+    events=[]
+    for offer in db.trade_offers.find():
+        if not offer.get("awaiting") or offer["due"]>turn:
+            continue
+        try:
+            result=deals.respond(offer["_id"],True,MultiDict(offer["awaiting"]),at=turn)
+            partner=offer["receiver"] if offer.get("request") else offer["sender"]
+            message=result if isinstance(result,str) else "New counteroffer from "+partner
+        except ValueError as exc:
+            message=str(exc)
+        events.append(("news",message,None,"trade"))
+        db.trade_offers.update_one({"_id":offer["_id"]},{"awaiting":None})
+    return events
+
+
 def review(turn):
-    from game.requests import review as purchases
-    events=purchases(turn)
+    events=review_trade_replies(turn)
     review_marriages()
     visible=True
     def notify(msg,tab=None):
@@ -342,12 +408,7 @@ def review(turn):
         elif law.house(r["recipient"]).get("owner_id")==PLAYER_ID or r.get("counter"):
             continue
         else:
-            score=evaluate(r)
-            if visible and r["kind"]=="assist" and -35<score<0 and not r.get("revised") and r["good"]=="Gold":
-                db.envoys.update_one({"_id":r["_id"]},{"counter":True,"amount":r["amount"]+round(-10*score)+10,
-                                                        "expires":turn+law.LIFETIME})
-                notify(r["recipient"]+" proposes different compensation. Review Diplomacy.")
-                continue
+            score=intervention.evaluate(r,turn) if r["kind"]=="intervention" else evaluate(r)
             try:
                 notify(decide(r,score>=0,turn))
             except ValueError as exc:
@@ -387,7 +448,6 @@ def review(turn):
 
 
 def action(player,form,turn):
-    from game import requests
     a=player["name"]
     b=form.get("target")
     k=form.get("kind")
@@ -402,12 +462,8 @@ def action(player,form,turn):
         return law.handover(a,pid,b,turn)
     if k=="conquer":
         return law.conquer(a,pid,turn)
-    if k=="purchase":
-        return requests.create(player,form,turn)
     if k=="withdraw":
-        if db.purchases.find_one({"_id":key,"buyer":a}):
-            requests.close(key)
-        elif db.subsidies.find_one({"_id":key,"actor":a}) and not db.subsidies.find_one({"_id":key}).get("reparations"):
+        if db.subsidies.find_one({"_id":key,"actor":a}) and not db.subsidies.find_one({"_id":key}).get("reparations"):
             db.subsidies.delete_one({"_id":key})
         elif db.envoys.find_one({"_id":key,"actor":a}):
             db.envoys.delete_one({"_id":key})
@@ -463,6 +519,8 @@ def action(player,form,turn):
         db.subsidies.insert_one(dict(actor=a,recipient=b,amount=amount,good=form["good"],due=turn+WEEK,
                                       remaining=deals.terms.term({},form)))
         return "Weekly support starts next week."
+    if k=="intervention":
+        return intervention.propose(a,b,form.get("third"),form,turn)
     if k=="join":
         return conflicts.join(a,b,form.get("third"),turn,"defense" if treaty(b,form.get("third")).get("aggressor")!=b else "banners")
     return send(a,b,k,form,turn)
@@ -513,34 +571,37 @@ def initiatives(turn):
             if houses.get(b,{}).get("owner_id")==PLAYER_ID:
                 events.append(diplomatic_report("news",f"{a} lifted its {r['kind']} restriction.",a,"Economy"))
     power=conflicts.power_map()
+    events.extend(intervention.review(turn,houses,plans,power))
     for a,h in houses.items():
         if h.get("owner_id")==PLAYER_ID or not plans[a].get("diplomacy") or h.get("envoy_after",0)>turn:
             continue
         council=plans[a]
         views=council.get("views",{})
-        wars=[w for w in db.house_relations.find({"house":a,"relation":"war"}) if not w.get("secondary")]
+        wars=[w for w in db.house_relations.find({"house":a,"relation":"war"}) if conflicts.recruiting_front(w)]
         ties = {n:get_house_relation(a,n) for n in views if n in houses}
-        # Ask actual allies before shopping for paid help or an embargo.
-        peers=sorted((n for n in ties if ties[n]!="war"),
-                     key=lambda n:(bool(wars) and ties[n]=="ally",
-                                   views[n].get("opinion",0)+views[n].get("trust",0)),reverse=True)
         choice=None
+        if wars:
+            from game.fealty import Realm
+            from game.war_needs import assessment
+            from game.war_recruitment import recruit
+            recruitment=Realm(turn)
+            for war in wars:
+                choice=recruit(a,war,houses,plans,power,recruitment,assessment(recruitment,war),turn)
+                if choice:
+                    break
+        peers=sorted((n for n in ties if ties[n]!="war"),
+                     key=lambda n:views[n].get("opinion",0)+views[n].get("trust",0),reverse=True)
         for b in peers:
+            if choice:
+                break
             if db.envoys.find_one({"recipient":b}):
                 continue
             v=views[b]
             if wars:
                 enemy=wars[0]["target_house"]
-                if not conflicts.can_support(b,a,enemy,turn):
+                if not conflicts.can_invite(b,a,enemy,turn):
                     continue
-                if binding(a,b,enemy)=="marriage":
-                    choice=b,"call",dict(third=enemy)
-                elif ties[b]=="ally" and get_house_relation(b,enemy)!="ally":
-                    choice=b,"assist",dict(third=enemy,amount=0)
-                elif (power[enemy]>power[a]*1.25 and v.get("opinion",0)>20 and houses[a].get("treasury",0)>250
-                      and get_house_relation(b,enemy)!="ally"):
-                    choice=b,"assist",dict(third=enemy,amount=50)
-                elif any(deals.participants(d)=={b,enemy} for d in db.trade_agreements.find()):
+                if any(deals.participants(d)=={b,enemy} for d in db.trade_agreements.find()):
                     choice=b,"order" if authority(a,b) else "pressure",dict(third=enemy,restriction="embargo")
             elif council.get("emergency") and v.get("opinion",0)>15 and not plans[b].get("emergency"):
                 requests=council.get("relief",[])
@@ -563,13 +624,15 @@ def initiatives(turn):
                         choice=b,"aid",dict(good=risk["good"],amount=min(200,risk["gap"]),town=p["id"])
             elif (v.get("opinion",0)>=25 and v.get("trust",0)>55 and not law.bond(a,b)
                   and eligible(a,turn) and eligible(b,turn)):
-                choice=b,"marriage",dict(pact="defensive" if council.get("traits",{}).get("honor",0)>60 else "political")
+                choice=b,"marriage",dict(pact="mutual")
             if choice:
                 break
         if choice:
             b,kind,details=choice
             try:
-                send(a,b,kind,details,turn)
+                result=send(a,b,kind,details,turn,sponsored=bool(details.get("funded_by")))
+                if result=="Funding requested.":
+                    events.append(diplomatic_report("alert",f"{a} requests {details['amount']} Gold to recruit {b} against {details['third']}.",a,"Military"))
             except ValueError:
                 continue
             db.houses.update_one({"id":h["id"]},{"envoy_after":turn+(8 if kind=="aid" else 26)*WEEK})

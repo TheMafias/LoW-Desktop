@@ -1,7 +1,83 @@
 {% set w=h.front %}
 <div class="war-front">
 <div class="war-overview">
-<h2>War leaders and combined strength</h2>
+{% if h.campaign is defined %}
+{% set goal=h.campaign.goal %}
+<h2>Shared objective <em>House {{ w.side[0] }}</em></h2>
+{% if goal %}
+<div class="line"><strong>{{ goal.kind }} {{ index[goal.target].name }}</strong>
+<button type="button" data-locate="{{ goal.target }}">Locate ›</button></div>
+<small>{{ 'Protect the local garrison and pressure nearby enemy positions.' if goal.kind=='Defend' else 'Prioritize this settlement when planning attacks and siege support.' }}</small>
+{% for member in w.side[1:] if member!=player.name %}
+<div class="line">{{ member }} <small>{{ goal.replies.get(member,'Awaiting council review') }}</small></div>
+{% endfor %}
+{% else %}<p>No shared objective. Each house chooses its own targets.</p>{% endif %}
+{% for op in h.rallies %}
+<h2>Joint operation · {{ op.leader }} <em>{{ op.phase }}</em></h2>
+<div class="line"><strong>Capture {{ index[op.target].name }}</strong>
+<button type="button" data-locate="{{ op.target }}">Locate &rsaquo;</button></div>
+<div class="line"><strong>Rally at {{ index[op.path[0]].name }}</strong>
+<button type="button" data-locate="{{ op.path[0] }}">Locate ›</button></div>
+{% if op.camp %}
+<p><strong>Military camp</strong> &middot; {% for k,n in op.camp.stores.items() %}{{ number(n) }} {{ k }} {% else %}Empty{% endfor %}</p>
+<small>Send from Military &rsaquo; Allied supply. Allied armies here draw automatically. Leftovers stay in the host's military depot.</small>
+{% endif %}
+<p>{{ op.reason }} · {{ op.total }} troops committed{% if op.phase=="Gathering" %} · {{ op.present }} assembled{% endif %}</p>
+<small>Advance with {{ (100*op.fraction)|round|int }}% of committed strength when the assembled force can defeat the defenders. If progress stalls, a smaller force may advance if strong enough.</small>
+{% for row in op.rows %}<div class="line">{{ row.house }} · {{ row.count }} <small>{{ row.state }}</small></div>{% endfor %}
+<form method="post" action="/api/wars/{{ h.id }}">
+<input type="hidden" name="order" value="operation">
+<input type="hidden" name="since" value="{{ h.campaign.since }}">
+<input type="hidden" name="key" value="{{ op._id }}">
+{% if not op.mine and op.phase=="Gathering" %}
+{% if op.choices %}
+<label>Commit your army<select name="army">{% for army in op.choices %}
+<option value="{{ army.id }}">{{ army.name }} · {{ army.count }} at {{ army.town }}</option>
+{% endfor %}</select></label>
+<button name="operation" value="join">Join rally</button>
+{% else %}<small>Form an army at a settlement to participate.</small>{% endif %}
+{% if player.name not in op.declined %}<button name="operation" value="withdraw">Decline</button>{% endif %}
+{% elif op.mine %}<button name="operation" value="withdraw">Withdraw my army</button>{% endif %}
+{% if player.name==op.leader %}<button name="operation" value="cancel">Cancel operation</button>{% endif %}
+</form>
+{% endfor %}
+{% if w.side|length>1 and player.name not in h.rallies|map(attribute="leader")|list and (player.name!=w.side[0] or (goal and goal.kind=="Capture")) %}
+<form method="post" action="/api/wars/{{ h.id }}">
+<input type="hidden" name="order" value="operation">
+<input type="hidden" name="since" value="{{ h.campaign.since }}">
+{% if player.name==w.side[0] %}
+<input type="hidden" name="target" value="{{ goal.target }}">
+{% else %}
+<label>Lead your own rally
+<select name="target" required>
+<option value="">Choose a settlement</option>
+{% for t in h.campaign.choices if t.house not in w.side and t.id not in h.rallies|map(attribute="target")|list %}
+<option value="{{ t.id }}">{{ t.name }} &middot; {{ t.house }}</option>
+{% endfor %}
+</select></label>
+{% endif %}
+<button name="operation" value="propose">Propose joint attack</button>
+</form>
+{% endif %}
+{% if player.name==w.side[0] %}
+<form method="post" action="/api/wars/{{ h.id }}">
+<input type="hidden" name="order" value="objective">
+<input type="hidden" name="since" value="{{ h.campaign.since }}">
+<label>Campaign priority
+<select name="objective">
+<option value="">No shared objective</option>
+{% for t in h.campaign.choices %}
+{% set action='Defend' if t.house in w.side else 'Capture' %}
+<option value="{{ action }}|{{ t.id }}" {% if goal and goal.target==t.id %}selected{% endif %}>{{ action }} {{ t.name }} · {{ t.house }}</option>
+{% endfor %}
+</select></label>
+<button type="submit">Share priority</button>
+</form>
+{% endif %}
+<small>Each house keeps command of its armies and can decline.</small>
+{% endif %}
+<h2>War leaders and effective strength</h2>
+<small>Power is weighted by travel time to the front. Armies four weeks away count for half, and those twelve weeks away count for a tenth.</small>
 {% for side,power in [(w.side,w.strength),(w.opposition,w.enemy_strength)] %}
 <div class="line"><strong>{{ side[0] }} · Leader</strong><b>{{ number(power) }} power</b></div>
 <small>{{ side[1:]|join(', ') if side|length>1 else 'No supporting houses' }}</small>
@@ -22,8 +98,8 @@
 <meter value="{{ weight }}" max="100" aria-label="{{ side }} exhaustion"></meter>
 {% endfor %}
 <details><summary>How terms are judged</summary>
-<p>Each victory earns 10 points, each enemy unit lost earns 2 and each occupied or secured enemy town earns 25. Your losses count against you. War score ranges from −100 to +100.</p>
-<p>Exhaustion rises by 3 per week, 4 per lost unit and 12 per occupied home town. Councils weigh exhaustion, the value of each town and the cost of continued fighting.</p>
+<p>War score compares both sides. Each victory is worth 10 points, every 100 enemy casualties are worth 2, and each occupied or secured enemy town is worth 25. War score ranges from −100 to +100.</p>
+<p>Exhaustion comes from losses (4 points per 100 troops) and current occupations (12 per home town held by the enemy). Time alone does not increase exhaustion or pressure either side to settle. Councils also consider offensive readiness, failed attacks, capital threats, supplies and finances.</p>
 <p>Unclaimed occupations return to their original house. Prisoners return free at peace.</p></details>
 {% if w.prisoners %}
 <h2 data-prisoners>Prisoners</h2>

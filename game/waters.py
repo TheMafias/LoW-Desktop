@@ -255,6 +255,20 @@ def guards(state,owner,escort=0):
     return blocked
 
 
+def known_guards(coast,owner,escort=0,encounter=()):
+    """Planning sees charted fleets and any blockade just encountered en route."""
+    blocks=guards(coast.state,owner,escort)
+    if not blocks:
+        return blocks
+    from game.visibility import Intelligence
+    from game.world import build_province_adjacency, simulation_map
+    if not hasattr(coast,"_intel"):
+        coast._intel=Intelligence.current(build_province_adjacency(simulation_map()))
+        coast._intel.coast=coast
+    visible=coast._intel.view(owner)[0]
+    return {pid:owners for pid,owners in blocks.items() if pid in visible or pid in encounter}
+
+
 def obstructed(blockers,owner,turn):
     from game.warnings import offense
     for actor in set(blockers):

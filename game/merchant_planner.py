@@ -149,6 +149,27 @@ def select_itinerary(available,routes,home,owner,stock,balances,path):
         if best is None or key>best[0]:best=(key,chosen,comp)
     return (best[1],best[2]) if best else ([],{})
 
+def reserve_transport(available, src, ports, coast, places, road):
+    """Keep one small hull out of trade where military shipping saves time."""
+    from game.merchant_fleets import secure
+    if not secure(places[src]):
+        return False
+    for dst in ports:
+        if dst == src or not secure(places[dst]):
+            continue
+        passage = naval.passage(coast,src,dst)
+        if not passage:
+            continue
+        land = road(src,dst)
+        if land and travel.points(land,places) <= len(passage)-1:
+            continue
+        for kind in reversed(naval.MERCHANTS):
+            if available.get(kind,0):
+                available[kind] -= 1
+                return True
+    return False
+
+
 def review(turn,places,houses,needs,spare,councils,budgets,graph,sea,active,*,domestic=False):
     from game import merchant_fleets as mf
     from game.deals import embargoes
@@ -170,6 +191,7 @@ def review(turn,places,houses,needs,spare,councils,budgets,graph,sea,active,*,do
                 if land: options.append((travel.points(land,places),hub))
             if options:
                 t,hub=min(options);catch[hub].append(pid);dist[hub,pid]=t
+    deployed = {t["origin"] for t in db.military_freight.find() if t.get("ships")}
     assigned=naval.busy(trips); currents={f['home']:f for f in fleets if f.get('ai') and places.get(f['home'],{}).get('house')==f['owner']}
     pending=forecast_incoming(places,fleets,trips)
     pending_new=defaultdict(list); projected=Counter(); booked_pairs={frozenset((f['home'],r['target'])) for f in fleets if f.get('voyage') for r in f['voyage']['orders'][f['voyage']['index']:]}
@@ -210,8 +232,21 @@ def review(turn,places,houses,needs,spare,councils,budgets,graph,sea,active,*,do
         p=places[src];f=currents.get(src)
         if src in planned_ports or f and f.get('voyage') or not naval.merchants(p):continue
         old=f.get('ships',{}) if f else {}; available={k:max(0,p.get('fleet',{}).get(k,0)-assigned[src,k]+old.get(k,0)) for k in naval.MERCHANTS}
-        cap=sum(naval.SHIPS[k]['cargo']*n for k,n in available.items());
-        if not cap:continue
+        if (wars.get(a) and houses[a].get("owner_id") != PLAYER_ID and src not in deployed
+                and len(ports[a]) > 1 and any(available.values())
+                and not any(r.get("agreement") for r in (f or {}).get("routes",[]))):
+            reserve_transport(available,src,ports[a],coast,places,
+                              lambda x,y:ai.road(places,graph,sea,x,y,wars,rc))
+        cap=sum(naval.SHIPS[k]["cargo"]*n for k,n in available.items())
+        if not cap:
+            if f and old:
+                for k,n in old.items():
+                    assigned[src,k]-=n
+                    assigned[src]-=n
+                f["ships"]={}
+                f["routes"]=[]
+                mf.save(f)
+            continue
         path=lambda x,y:mf.safe_path(coast,places,a,src,x,y,sc)
         proposals=[]; stage=[]
         for b,dst in hubs:

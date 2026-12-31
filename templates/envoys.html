@@ -33,7 +33,7 @@
 <details><summary>Marriage agreement</summary>
 {% if pact %}<small>Marriage · {{ pact.pact|title }} {{ 'pact' if pact.pact!='political' }}</small>
 {% else %}<form method="post" action="/api/envoys">{{ target(h.name) }}
-<label>Marriage terms<select name="pact">{% for k in ('political','defensive','offensive','mutual') %}<option value="{{ k }}">{{ k|title }}</option>{% endfor %}</select></label>
+<small>Mutual pact. Either house may call the other into a war it starts or defends.</small>
 <button name="kind" value="marriage">Propose marriage</button></form>{% endif %}
 </details>
 {% endif %}
@@ -62,12 +62,21 @@
 {% if granted %}<input type="hidden" name="lift" value="1">{% endif %}<button name="kind" value="passage">{{ 'Revoke' if granted else 'Grant' }} passage through our lands</button></form>
 {% for w in public_wars if h.name in (w.house,w.target_house) and player.name not in (w.house,w.target_house) %}
 {% set enemy=w.target_house if h.name==w.house else w.house %}
-<form action="/api/envoys" method="post" title="Join {{ h.name }} against {{ enemy }}?">{{ target(h.name) }}<input type="hidden" name="third" value="{{ enemy }}"><button name="kind" value="join">Join {{ 'offense' if w.house==h.name else 'defense' }} against {{ enemy }}</button></form>{% endfor %}
+<form action="/api/envoys" method="post" title="Join {{ h.name }} against {{ enemy }}?">{{ target(h.name) }}<input type="hidden" name="third" value="{{ enemy }}"><button name="kind" value="join">Join {{ 'offense' if w.house==h.name else 'defense' }} against {{ enemy }}</button></form>
+{% if not active_wars %}<details><summary>Offer to join {{ h.name }} against {{ enemy }} for terms</summary>
+<form method="post" action="/api/envoys">{{ target(h.name) }}<input type="hidden" name="third" value="{{ enemy }}">
+<div class="inline">{{ goods(true) }}<label>Ask for<input name="amount" type="number" min="0" value="0"></label></div>
+<label>Request territory<select name="promise"><option value="">None</option>{% for p in provinces if not p.is_sea and p.house==enemy and not p.occupation %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="wedding" value="1"> Mutual marriage pact</label>
+<small>If accepted, you join immediately. Payment is dispatched on entry. Land transfers only if acquired.</small>
+<button name="kind" value="intervention">Send terms</button></form></details>{% endif %}{% endfor %}
 {% for w in active_wars %}<details><summary>Seek help against {{ w.target_house }}</summary>
 <form method="post" action="/api/envoys">{{ target(h.name) }}<input type="hidden" name="third" value="{{ w.target_house }}">
 <div class="inline">{{ goods(true) }}<label>Payment<input type="number" name="amount" min="0" value="0"></label></div>
 <label><input type="checkbox" name="weekly"> Each week of service</label>
 <label>Promise territory<select name="promise"><option value="">None</option>{% for p in provinces if not p.is_sea and p.house==w.target_house %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="wedding" value="1"> Mutual marriage pact on joining</label>
+<small>Pairs the first eligible unmarried adult of each house. Promised land is granted only if acquired. Each house decides how to fight.</small>
 <button name="kind" value="assist">Offer terms for assistance</button></form>
 <form method="post" action="/api/envoys">{{ target(h.name) }}<input type="hidden" name="third" value="{{ w.target_house }}"><button name="kind" value="call">Invoke binding call</button></form></details>{% endfor %}
 </details>

@@ -164,7 +164,7 @@ def stability_factors(details, distance_to_capital=0, total_net_map=None, isolat
     excess = max(0,details.get("domain_count",0)-details.get("domain_limit",0))
     # Local units already include formed armies. Visitors and besiegers are separate.
     stationed = sum((details.get("units") or {}).values())
-    return {"Stationed troops": stationed * STABILITY_PER_UNIT,
+    return {"Levy unrest": -details.get("levy_unrest",0), "Stationed troops": stationed * STABILITY_PER_UNIT,
             "Oversized domain":-min(80,8*excess),"Base":100, "Hunger":-min(50,10*details.get("hunger_weeks",0)),
             "Taxes":-2*tax_rate, "Capital distance":-details.get("capital_penalty",20)*distance,
             "Cut off from capital":-60 if isolated else 0,

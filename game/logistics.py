@@ -58,6 +58,8 @@ class Logistics(Field):
             self.stacks.update(col["stacks"])
             self.register(col["army_id"], col.get("army_name") or col["owner_house"] + " Army",
                           col["owner_house"], col["current_province_id"], col["force"], col["stacks"])
+            if col.get("voyage"):
+                self.armies[col["army_id"]]["embarked"]=True
             if col.get("besieging"):
                 self.armies[col["army_id"]]["siege_target"] = col["route"][-1]
 
@@ -81,24 +83,13 @@ class Logistics(Field):
 
     def intercept(self, trip, used):
         edge=trip["path"][trip.get("step",0):trip.get("step",0)+2]
-        return len(edge)==2 and self.crossing(*edge,trip["sender"],trip.get("receiver"))[1]>0
+        return len(edge)==2 and self.known_risk(*edge,trip["sender"],trip.get("receiver"))>0
 
     def host_allows(self,army,stock,bill):
+        from game.march_supply import hospitality
         town = self.places[army["pid"]]
-        host,guest = town["house"],army["owner"]
-        if (town.get("siege") or not host or host==guest or
-                self.relation(host,guest) not in ("ally","vassal")):
-            return False
-        if any(stock[k]<n for k,n in bill.items()):
-            return False
-        if host in self.controlled:
-            return town.get("supply_guests",{}).get(guest)==host
-        # AI hosts only volunteer surplus, never an emergency or construction reserve.
-        plan = self.councils.get(host,{})
-        report = plan.get("assessment",{}).get("towns",{}).get(army["pid"])
-        if not report or plan.get("emergency") or plan.get("views",{}).get(guest,{}).get("opinion",0)<0:
-            return False
-        return all(stock[k]>=report["targets"].get(k,0)+4*n for k,n in bill.items() if n)
+        return hospitality(town,army["owner"],stock,bill,self.councils.get(town.get("house"),{}),
+                           self.controlled,self.relation)
 
     def plan(self, freight, commit=False):
         # Caravans reserve their cargo first. Do not use production or imports early.
@@ -110,7 +101,7 @@ class Logistics(Field):
                     stock[good] += amount
             budget[pid] = +stock
         self.councils = {}
-        if any(self.places[a["pid"]].get("house")!=a["owner"] for a in self.armies.values()):
+        if self.armies:
             names = {h["id"]:h["name"] for h in db.houses.find()}
             self.councils = {names.get(c["_id"]):c for c in db.strategies.snapshot()}
         self.raided_goods={}

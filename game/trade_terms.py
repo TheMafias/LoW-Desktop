@@ -340,7 +340,7 @@ def reprice(deal,seller,buyer,prices,stock,gold_limit):
         return change
 
 
-def barter(offer,buyer,seller,needs,spare,prices,buy_plan,sell_plan,shipping,*,recurring=False,places=None):
+def barter(offer,buyer,seller,needs,spare,prices,buy_plan,sell_plan,shipping,*,recurring=False):
     """Match reciprocal shortages without spending either side's civilian reserve."""
     if (not buy_plan or not sell_plan or offer.get("aid") or
             PLAYER_ID in (buyer.get("owner_id"),seller.get("owner_id"))):
@@ -357,11 +357,8 @@ def barter(offer,buyer,seller,needs,spare,prices,buy_plan,sell_plan,shipping,*,r
     # A price-only appraisal may have no towns loaded. Use the origin's
     # transport constraints when supplied, and revalidate at dispatch.
     from game import roundtrip, naval
-    if places is not None:
-        town,target = places.get(src),places.get(dst)
-    else:
-        town=db.province_details.find_one({"id":src}) if db.connection is not None else None
-        target=db.province_details.find_one({"id":dst}) if town else None
+    town=db.province_details.find_one({"id":src}) if db.connection is not None else None
+    target=db.province_details.find_one({"id":dst}) if town else None
     vehicle=roundtrip.current(src,dst,{src:town,dst:target}) if target else None
     limit = None
     if vehicle:

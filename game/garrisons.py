@@ -6,7 +6,7 @@ from game.economy import STABILITY_PER_UNIT, normalize_resource_key
 from game.formations import roster
 
 
-def assess(town, neighbors, houses, plans, enemies, allies, incoming, pending):
+def assess(town, neighbors, houses, plans, enemies, allies, incoming, pending, retention=1):
     owner = town["house"]
     seat = town["id"] == houses[owner].get("capital_province_id")
     count = sum((town.get("units") or {}).values())
@@ -34,12 +34,16 @@ def assess(town, neighbors, houses, plans, enemies, allies, incoming, pending):
         else:
             danger = 1
         hostile |= danger >= 2
-        professionals = sum(n for uid,n in (other.get("units") or {}).items() if uid!="militia")
+        professionals = sum(n for uid,n in (other.get("units") or {}).items() if uid not in ("militia","levy"))
         if danger and professionals>=300:
             danger += 1
         if danger>risk:
             risk,border = danger,rival
     defense = 100*max(1,1+int(seat),risk-int(bool(town.get("walls"))))
+    if retention < 1 and not incoming:
+        courage = plans.get(owner,{}).get("traits",{}).get("courage",50)
+        ratio = retention + (50-courage)/500 - .05*bool(town.get("walls"))
+        defense = ceil(defense*min(1,max(.3,ratio,.85 if seat or risk>=4 else 0)))
     # Aim slightly above zero. Do not commit the entire house to a remote conquest.
     peacekeeping = min(600,max(0,ceil((5-base)/STABILITY_PER_UNIT)))
     target = max(defense,peacekeeping,min(800,incoming))
@@ -55,6 +59,17 @@ def review(towns, graph, land, houses, plans, enemies, allies, moving):
     owner = towns[0]["house"]
     reports = plans[owner]["assessment"]["towns"]
     incoming, pending = Counter(), Counter()
+    retention = 1
+    if enemies:
+        from game.storage import db
+        wars = list(db.house_relations.find({"house":owner,"relation":"war"}))
+        retention = .7
+        if any(w.get("aggressor") != owner for w in wars):
+            retention = .6
+        if any(w.get("reason") in ("revolt","crown","succession") for w in wars):
+            retention = .5
+        if any(t.get("siege") and t["id"]==houses[owner].get("capital_province_id") for t in towns):
+            retention = .3
     for m in moving:
         if m.get("owner_house")==owner:
             pending[m["destination_province_id"]] += m["count"]
@@ -63,7 +78,7 @@ def review(towns, graph, land, houses, plans, enemies, allies, moving):
     for town in towns:
         pid = town["id"]
         neighbors = (land[n] for n in sorted(graph[pid]) if n in land)
-        reports[pid]["guard"] = assess(town,neighbors,houses,plans,enemies,allies,incoming[pid],pending[pid])
+        reports[pid]["guard"] = assess(town,neighbors,houses,plans,enemies,allies,incoming[pid],pending[pid],retention)
 
 
 def available(town, report, *, emergency=False, domestic=False, campaign=False):
@@ -81,9 +96,7 @@ def available(town, report, *, emergency=False, domestic=False, campaign=False):
         spare = min(spare,max(0,(guard["stability"]-floor)//STABILITY_PER_UNIT))
     force = {}
     # Prefer trained soldiers for offensives and militia for domestic duty.
-    for uid in sorted(free,key=lambda k:(k!="militia" if domestic else k=="militia",k)):
-        if campaign and uid=="militia":
-            continue
+    for uid in sorted(free,key=lambda k:(k not in ("militia","levy") if domestic else k in ("militia","levy"),k)):
         n = int(min(spare,free[uid]))
         if n>0:
             force[uid] = n

@@ -65,7 +65,7 @@ def change(a, b, state, turn, **fields):
         _set_relation(a, b, state)
         for first, second in ((a, b), (b, a)):
             db.house_relations.update_one({"house": first, "target_house": second}, {
-                "banner_called":False, "since": turn, "conflict":None, "secondary":False, "vote":None, "authority":None, "claimed":[], "offered_by": None, "peace_by": None, "terms": None,
+                "failed_operations":0, "blocked_goal":None, "rally_after":0, "campaign_goal":None, "banner_called":False, "since": turn, "conflict":None, "secondary":False, "vote":None, "authority":None, "claimed":[], "offered_by": None, "peace_by": None, "terms": None,
                 "edict": None, "royal_call": None, "reason": None, "aggressor": None, "retry": 0, **fields})
 
 

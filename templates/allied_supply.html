@@ -1,0 +1,39 @@
+<h2>Allied supply</h2>
+<div class="command-actions">
+{% for town in bases if town.owned %}
+<button type="button" data-panel="military" data-tab="Allied supply" data-province="{{ town.id }}" {% if town.id==focus.id %}disabled{% endif %}>{{ town.name }}</button>
+{% endfor %}
+</div>
+{% if focus.owned %}
+<h2>Send from {{ focus.name }}</h2>
+<small>Military depots reserve donations for the recipient’s troops. Field shipments follow the army. Anyone can supply a military camp. Allied armies share its stores while the rally gathers. Delivery times are estimates.</small>
+{% if aid_stock %}<p>Military reserve · {% for k,n in aid_stock.items() %}{{ number(n) }} {{ k }} {% endfor %}</p>{% endif %}
+{% if aid_capacity %}<p>Free ship capacity · {{ number(aid_capacity) }}</p>
+{% else %}<p>Sea routes need an idle cargo ship and two secure ports with an open passage.</p>{% endif %}
+{% if aid_routes %}
+<form method="post" action="/api/allies/dispatch/{{ focus.id }}" class="command-card">
+<label>Destination and route
+<select name="destination" required style="width:100%">
+<option value="">Choose a destination and route</option>
+{% for r in aid_routes %}<option value="{{ r.token }}">{{ r.recipient }} · {{ r.label }} · {{ r.route }} · {{ r.eta }}w</option>{% endfor %}
+</select></label>
+{% for good in aid_goods %}
+{% set available=[0,focus.stockpiles.get(good,0)|int]|max %}
+<label class="line">{{ good }} · {{ number(available) }} in stock
+<input type="number" min="0" max="{{ available }}" value="0" name="{{ good }}" style="width:7em"></label>
+{% endfor %}
+<small>Supplies leave immediately. Blockades, raids and army movements can delay delivery.</small>
+<button type="submit" class="primary">Send one shipment</button>
+</form>
+{% else %}<p>No accessible camps, allied armies or depots from this settlement.</p>{% endif %}
+{% for t in aid_trips %}
+{% if loop.first %}<h2>In transit from {{ focus.name }}</h2>{% endif %}
+<div class="line">{{ t.aid_for }} · {{ t.aid_label }} <b>{{ 'Ship' if t.ships else 'Caravan' }}</b></div>
+<small>{% for k,n in t.cargo.items() %}{{ number(n) }} {{ k }} {% endfor %}</small>
+{% endfor %}
+{% for r in aid_received %}
+{% if loop.first %}<h2>Last delivery by ally</h2>{% endif %}
+<div class="line">{{ r.recipient }} · {{ r.destination }}</div>
+<small>{% for k,n in r.cargo.items() %}{{ number(n) }} {{ k }} {% endfor %}</small>
+{% endfor %}
+{% else %}<p>Select one of your settlements to dispatch aid.</p>{% endif %}

@@ -74,7 +74,7 @@ def safe_path(coast,places,owner,home,origin,dest,cache=None):
     if cache is None: cache={}
     if key not in cache:
         escort=sum(f['count'] for f in coast.state.get('fleets',[]) if f['owner']==owner and f['position']==home)
-        blocks=waters.guards(coast.state,owner,escort)
+        blocks=waters.known_guards(coast,owner,escort)
         cache[key]=waters.paths(coast.nodes,start,blocks) if start not in blocks else {}
     path=cache[key].get(end)
     if path is None: return []

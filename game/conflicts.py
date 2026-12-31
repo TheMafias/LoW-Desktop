@@ -54,10 +54,48 @@ def total(side, power):
     return sum(power.get(h, 0) for h in side)
 
 
+def recruiting_front(pact):
+    """Only one recruitment front per participant, against the opposing leader."""
+    if pact.get("relation")!="war" or pact.get("reason")=="holdout":
+        return False
+    if not pact.get("secondary"):
+        return True
+    war = group(pact)
+    if not war or war.get("reason")=="holdout":
+        return False
+    return any(pact["house"] in side and pact["target_house"]==war["sides"][1-i][0]
+               for i,side in enumerate(war["sides"]))
+
+
+def invitation_key(pact):
+    own, foes = sides(pact["house"],pact["target_house"],pact)
+    return {"house":own[0],"target_house":foes[0]}
+
+
+def can_invite(name, caller, enemy, turn):
+    from game.diplomacy import treaty
+    if not can_support(name,caller,enemy,turn):
+        return False
+    # Both channels share one invitation per house per coalition for this war.
+    leader = db.house_relations.find_one(invitation_key(treaty(caller,enemy)))
+    if not leader or leader.get("invited",{}).get(name)==leader["since"]:
+        return False
+    guest = db.houses.find_one({"name":name}) or {}
+    return not guest.get("summons") and not db.envoys.find_one({"actor":name,"kind":"intervention"}) and not any(r["kind"] in ("assist","call")
+        for r in db.envoys.find({"recipient":name}))
+
+
+def invited(name, caller, enemy):
+    from game.diplomacy import treaty
+    key = invitation_key(treaty(caller,enemy))
+    leader = db.house_relations.find_one(key)
+    db.house_relations.update_one(key,{"invited":dict(leader.get("invited",{}),**{name:leader["since"]})})
+
+
 def can_support(name, caller, enemy, turn):
     from game.diplomacy import treaty
     pact = treaty(caller, enemy)
-    if pact.get("relation") != "war" or pact.get("secondary") or pact.get("reason")=="holdout":
+    if not recruiting_front(pact):
         return False
     own, foes = sides(caller, enemy, pact)
     if name in own or name in foes:

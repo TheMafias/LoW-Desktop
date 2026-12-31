@@ -3,7 +3,7 @@
 {%- endmacro %}
 {% macro local_garrison() %}
 <h2>Garrison <em>{{ number(free.values()|sum) }} soldiers</em></h2>
-{% for uid,n in free.items() if n %}<div class="command-row"><span>{{ units.get(uid,{}).get("name",uid) }}<small>{{ 'Local defense' if uid=='militia' else 'Available for deployment' }}</small></span><strong>{{ number(n) }}</strong></div>{% else %}<p>No unassigned troops here.</p>{% endfor %}
+{% for uid,n in free.items() if n %}<div class="command-row"><span>{{ units.get(uid,{}).get("name",uid) }}<small>Available for deployment</small></span><strong>{{ number(n) }}</strong></div>{% else %}<p>No unassigned troops here.</p>{% endfor %}
 {% if free %}
 <button type="button" class="primary raise-army" data-muster>Form army</button>
 <button type="button" class="raise-army" data-muster="disband-dialog">Disband troops</button>

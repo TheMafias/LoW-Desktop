@@ -242,7 +242,7 @@ def movement(trips,places,graph,sea,logistics,wars,assigned,coast,commit,add,eve
             tail_key=(pos,dest,owner,lead.get('receiver'))
             if tail_key not in tails:
                 tails[tail_key]=customs.path(places,graph,sea,pos,dest,owner,wars,wars[None],
-                       risk_for=lambda x,y:8*logistics.crossing(x,y,owner,lead.get('receiver'))[1])
+                       risk_for=lambda x,y:8*logistics.known_risk(x,y,owner,lead.get('receiver')))
             tail=tails[tail_key]
             if not tail: continue
             if tail[1:2]!=path[step+1:step+2]: elapsed=0
@@ -276,7 +276,7 @@ def movement(trips,places,graph,sea,logistics,wars,assigned,coast,commit,add,eve
             probe=dict(lead,origin=home,sender=owner)
             if blockaded(probe,places,coast,logistics):
                 escort=sum(f['count'] for f in coast.state['fleets'] if f['position']==home)
-                blocks=waters.guards(coast.state,owner,escort)
+                blocks=waters.known_guards(coast,owner,escort,path[step:step+2])
                 pos=path[step]; start=coast.get(origin) if pos==origin else pos
                 route=waters.paths(coast.nodes,start,blocks).get(coast.get(dest)) if start in coast.nodes and start not in blocks else None
                 if not route: continue
