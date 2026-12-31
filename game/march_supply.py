@@ -75,6 +75,9 @@ class Network:
         self.threats = {m["destination_province_id"] for m in self.intel.moving if m.get("attack")
                         and (host:=land.get(m["destination_province_id"],{}).get("house"))
                         and ("owner_house" not in m or self.intel.sees(host,m))}
+        self.estates = {}
+        for pid, place in land.items():
+            self.estates.setdefault(place.get("house"), []).append(pid)
         self.stock = {}
         self.ties = {}
 

@@ -283,7 +283,7 @@ def _apply_resources():
                 events.append((*notice, pid))
         patches[details["_id"]] = changes
         updated += 1
-    db.province_details.update_batch(patches)
+    db.province_details.update_batch(patches, take_ownership=True)
     events.extend(logistics.resolve())
     from game.specialization import review as review_focus
     review_focus(all_details,controlled,db.campaign.find_one()["turn"]+WEEK)
@@ -375,7 +375,7 @@ def run_prosperity_tick(freight=None, logistics=None):
             "tax_base_remaining": tax_base_remaining,
         }
         updated += 1
-    db.province_details.update_batch(patches)
+    db.province_details.update_batch(patches, take_ownership=True)
     return {"updated": updated}
 
 
@@ -423,7 +423,7 @@ def run_population_tick(turn=None):
             "population_change": int(round(net_population_change)),
         }
         updated += 1
-    db.province_details.update_batch(patches)
+    db.province_details.update_batch(patches, take_ownership=True)
     return {"updated": updated}
 
 
@@ -501,7 +501,7 @@ def run_building_tick(funding=None):
         if changed:
             patches[details["_id"]] = {"buildings_state": states, "buildings": [item["name"] for item in states]}
             updated += 1
-    db.province_details.update_batch(patches)
+    db.province_details.update_batch(patches, take_ownership=True)
     return {"updated": updated, "completed": completed, "events": events}
 
 
@@ -557,13 +557,14 @@ def _settle_taxes(day,freight,events,books):
                        food=round((province.get("stockpiles") or {}).get("Food", 0)))
         patches[province["_id"]] = {
             "tax_carry":carry,"accounts": [account] + province.get("accounts", [])[:11]}
-    db.province_details.update_batch(patches)
+    db.province_details.update_batch(patches, take_ownership=True)
     total = 0
     houses = {h["id"]:h for h in db.houses.find()}
+    balances = {}
     for house in houses.values():
         rows = receipts.get(house["name"], [])
         amount = sum(row["paid"] for row in rows)
-        post_gold(house, amount, "Settlement taxes", (day - EPOCH).days, receipts=rows,books=books)
+        post_gold(house, amount, "Settlement taxes", (day - EPOCH).days, receipts=rows,books=books,balances=balances)
         if house.get("owner_id") == PLAYER_ID:
             total += amount
     # Bottom-up settlement keeps transfers independent of database row order.
@@ -577,10 +578,10 @@ def _settle_taxes(day,freight,events,books):
                 continue
             gross = sum(r["paid"] for r in receipts.get(h["name"], [])) + received.get(h["id"],0)
             due,remainder = divmod(max(0,gross*h.get("dues",20))+h.get("dues_carry",0),100)
-            db.houses.update_one({"id":h["id"]},{"dues_carry":remainder})
+            balances[h["_id"]]["dues_carry"]=remainder
             received[parent["id"]] = received.get(parent["id"],0)+due
-            post_gold(h,-due,f"Feudal tax to {parent['name']}",(day-EPOCH).days,books=books)
-            post_gold(parent,due,f"Feudal tax from {h['name']}",(day-EPOCH).days,books=books)
+            post_gold(h,-due,f"Feudal tax to {parent['name']}",(day-EPOCH).days,books=books,balances=balances)
+            post_gold(parent,due,f"Feudal tax from {h['name']}",(day-EPOCH).days,books=books,balances=balances)
             total += due*(int(parent.get("owner_id")==PLAYER_ID)-int(h.get("owner_id")==PLAYER_ID))
     from game.conflicts import forces
     from game.payroll import desertions
@@ -588,7 +589,7 @@ def _settle_taxes(day,freight,events,books):
     troops = forces()
     for h in houses.values():
         bill = payroll(h, troops)
-        paid = pay_soldiers(h, troops, (day-EPOCH).days,books=books)
+        paid = pay_soldiers(h, troops, (day-EPOCH).days,books=books,balances=balances)
         if paid < bill["wages"]:
             lost = desertions(h, troops[h["name"]], bill["wages"]-paid, bill["wages"])
             if lost and h.get("owner_id")==PLAYER_ID and events is not None:
@@ -596,6 +597,7 @@ def _settle_taxes(day,freight,events,books):
                                h.get("capital_province_id"), "military"))
         if h.get("owner_id") == PLAYER_ID:
             total -= paid
+    db.houses.update_batch(balances, take_ownership=True)
     return total
 
 

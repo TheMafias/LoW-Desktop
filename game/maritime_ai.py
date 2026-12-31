@@ -136,6 +136,12 @@ def first_harbors(places, houses, plans, graph, coast, port, wars):
     return hubs
 
 
+def review_due(name, turn):
+    # Stable across save/load and Python's randomized hash seeds.
+    from zlib import crc32
+    return crc32(name.encode("utf8")) % 4 == turn // WEEK % 4
+
+
 def investment(places,houses,plans,graph,coast,turn):
     """Forecast trade and match buildable hull size to economically reachable markets."""
     from game.deals import embargoes
@@ -148,18 +154,22 @@ def investment(places,houses,plans,graph,coast,turn):
     wars=embargoes()
     hubs=first_harbors(places,houses,plans,graph,coast,catalog['Port'],wars)
     # Recalculate once each four weeks; otherwise keep the last viable plan.
-    if turn//WEEK%4!=1:
-        prior={r['_id']:r for r in db.strategies.snapshot()}
-        for a,plan in plans.items():
-            old=prior.get(houses[a]['id'],{}).get('assessment',{}).get('towns',{})
-            for pid,r in plan['assessment']['towns'].items():
-                if old.get(pid,{}).get('maritime_plan') and (a not in hubs or hubs[a]==pid):
-                    r['maritime_plan']=old[pid]['maritime_plan'];r['maritime']=True
+    due={a for a in plans if review_due(a,turn)}
+    prior={r['_id']:r for r in db.strategies.snapshot()}
+    for a,plan in plans.items():
+        if a in due:
+            continue
+        old=prior.get(houses[a]['id'],{}).get('assessment',{}).get('towns',{})
+        for pid,r in plan['assessment']['towns'].items():
+            if old.get(pid,{}).get('maritime_plan') and (a not in hubs or hubs[a]==pid):
+                r['maritime_plan']=old[pid]['maritime_plan'];r['maritime']=True
+    if not due:
         return
     towns,ports=groups(places,houses,coast,False)
     prices=load_trade_prices().get('prices',{})
     ports.update(hubs)
-    sea={pid:False for pid in places}; rc={}; sc={}
+    entry_costs={pid:travel.cost(p) for pid,p in places.items()}
+    sc={}
     supply={}; demand={}; balance={}
     for a,ids in towns.items():
         r=plans.get(a,{}).get('assessment',{}).get('towns',{})
@@ -177,6 +187,9 @@ def investment(places,houses,plans,graph,coast,turn):
             home=min(supply[a][g],demand[a][g])
             supply[a][g]-=home; demand[a][g]-=home
     for a,src in ports.items():
+        if a not in due:
+            continue
+        land_times=None
         plan=plans.get(a)
         if not plan: continue
         p=places[src]; report=plan['assessment']['towns'].get(src,{})
@@ -189,25 +202,27 @@ def investment(places,houses,plans,graph,coast,turn):
         best=None
         for b,dst in ports.items():
             if a==b or not willing(a,b,houses,plans,wars): continue
-            path=voyage(coast,src,dst,places,sc)
-            if not path: continue
-            eta=len(path)-1; duration=2*eta
             nr=plans[b]; out=Counter(); back=Counter()
             for g in GOODS:
-                if customs.direct(p,places[dst],g,wars[None]) and value(nr,g,prices)>=value(plan,g,prices):
+                if supply[a][g] and demand[b][g] and customs.direct(p,places[dst],g,wars[None]) and value(nr,g,prices)>=value(plan,g,prices):
                     out[g]=min(supply[a][g],demand[b][g])
-                if customs.direct(places[dst],p,g,wars[None]) and value(plan,g,prices)>=value(nr,g,prices):
+                if supply[b][g] and demand[a][g] and customs.direct(places[dst],p,g,wars[None]) and value(plan,g,prices)>=value(nr,g,prices):
                     back[g]=min(supply[b][g],demand[a][g])
             if urgent and not back["Food"]: continue
             # At least one direction must cover operating costs; count repeatable
             # throughput only over the 26-week forecast, not full stocks every week.
             qty=max(sum(out.values()),sum(back.values()))
             if qty<30: continue
+            path=voyage(coast,src,dst,places,sc)
+            if not path: continue
+            eta=len(path)-1; duration=2*eta
             # Include likely first/last mile costs: proportion held/needed away from hub.
             local=sum(min(out[g],max(0,p['stockpiles'].get(g,0)-report.get('targets',{}).get(g,0))) for g in out)
             offshore=max(0,1-local/max(1,sum(out.values()))) if sum(out.values()) else 0
-            land=road(places,graph,sea,src,dst,wars,rc)
-            land_eta=travel.points(land,places) if land else HORIZON
+            if land_times is None:
+                land_times=customs.market_times(places,graph,src,a,wars,entry_costs)
+            land=dst in land_times
+            land_eta=land_times.get(dst,HORIZON)
             for kind in reversed(naval.MERCHANTS):
                 spec=naval.SHIPS[kind]; cap=spec['cargo']
                 trips=max(0,(HORIZON-spec['weeks']-port_weeks)//duration)

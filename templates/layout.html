@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="data:,">
-    <title>{% block title %}Lords of War{% endblock %}</title>
+    <title>{% block title %}Lords of War{% endblock %} v{{ config.GAME_VERSION }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
     <script>window.DEFAULT_MAP_BACKGROUND = {{ url_for('static', filename='images/' ~ background)|tojson }};</script>
     <link rel="stylesheet" href="/static/game-bar.css">

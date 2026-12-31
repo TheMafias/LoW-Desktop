@@ -98,7 +98,7 @@ def repatriate_guests():
     from game.formations import replace_roster,home_update
     from game.combat import relocate
     with db.transaction():
-        hosts = [p["id"] for p in db.province_details.find() if p.get("foreign_units")]
+        hosts = [p["id"] for p in db.province_details.snapshot() if p.get("foreign_units")]
         for pid in hosts:
             p = db.province_details.find_one({"id":pid})
             guests = p.get("foreign_units") or []
@@ -162,7 +162,7 @@ def run_unit_movement_tick():
     events = []
     advanced = arrived = fights = 0
     # Reinforcements due on the same week arrive before hostile columns.
-    columns = list(armies(db.unit_movements.find({"status": "moving"}), units))
+    columns = list(armies(db.unit_movements.indexed(status="moving"), units))
     events.extend(review(columns))
     opened = set()
     controlled = {h["name"] for h in db.houses.find({"owner_id":PLAYER_ID})}

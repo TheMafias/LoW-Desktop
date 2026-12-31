@@ -45,7 +45,7 @@ def desertions(house, force, shortfall, wages):
     target = ceil(total*shortfall/(20*wages))
     name = house["name"]
     postings = []
-    for p in db.province_details.find():
+    for p in db.province_details.snapshot():
         if p.get("house") != name and not any(g["owner_house"] == name for g in p.get("foreign_units", [])):
             continue
         armies, free = roster(p, name)

@@ -282,7 +282,13 @@ def load_items(r,direction,origin,dest,sender,receiver,turn):
 def project(f,coast,places,cache,commit):
     if not commit: return
     v=f.get('voyage')
-    old={x['_id']:x for x in db.caravans.find({'merchant_fleet':f['_id']})}
+    if "projections" not in cache:
+        index={}
+        for x in db.caravans.snapshot():
+            if x.get("merchant_fleet"):
+                index.setdefault(x["merchant_fleet"],{})[x["_id"]]=x
+        cache["projections"]=index
+    old=cache["projections"].get(f["_id"],{})
     rows={}
     if v:
         cargo=v['cargo'] or [dict(id='empty',resource='Food',amount=0,origin=f['home'],destination=v['target'],
@@ -310,6 +316,7 @@ def project(f,coast,places,cache,commit):
             rows[key]=row
     for key in old.keys()-rows.keys(): db.caravans.delete_one({'_id':key})
     for key,row in rows.items(): db.caravans.update_one({'_id':key},row,upsert=True)
+    cache["projections"][f["_id"]]=rows
 
 def tick(places,wars,coast,commit,add,departures=None,arrivals=None,events=None):
     """One weekly movement/departure pass. Preview mutates only private copies."""

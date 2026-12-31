@@ -30,7 +30,7 @@ def outlook(person):
 def remember(house, other, event, impact, turn, weeks=52, inherited=False, place=None, persistent=False, *, public=False):
     if not house or not other or house == other:
         return
-    owner = db.houses.find_one({"name":house})
+    owner = db.houses.read(name=house)
     if not owner:
         return
     if public and impact < 0:
@@ -40,7 +40,7 @@ def remember(house, other, event, impact, turn, weeks=52, inherited=False, place
             remember(witness, other, f"{event} · {title} of House {house}", -loss,
                      turn, min(weeks, 104), place=place)
     key = owner["id"]
-    past = (db.recollections.find_one({"_id":key}) or {}).get("events", [])
+    past = (db.recollections.read(_id=key) or {}).get("events", [])
     entry = dict(other=other, event=event, impact=impact, turn=turn, weeks=weeks,
                  persistent=persistent,inherited=inherited, ruler=owner.get("ruler_id"), place=place)
     # Repeated deliveries refresh goodwill without swamping old grievances.
@@ -86,7 +86,7 @@ def ruler_backlash(target, actor, severity, turn, *, removal=False):
 
 def feelings(h, traits, turn, towns, *, persist=True, memories=None):
     if memories is None:
-        memories = (db.recollections.find_one({"_id":h["id"]}) or {}).get("events", [])
+        memories = [dict(m) for m in (db.recollections.read(_id=h["id"]) or {}).get("events", [])]
     result = []
     owned = {p["id"] for p in towns}
     for m in memories:
@@ -219,7 +219,7 @@ def deliberate(h, family, leader, towns, temperatures, turn, borders, houses, po
     rank = h.get("rank","Lord")
     reset = not previous or previous["leader"] != leader["id"] or previous["rank"] != rank or previous["ruler"] != family["ruler"]
     memory = feelings(h,t,turn,towns)
-    contacts=set(contacts)|{g["target"] for g in db.grievances.find({"owner":a})}
+    contacts=set(contacts)|{g["target"] for g in db.grievances.indexed(owner=a)}
     contacts.update(n for m in db.marriages.snapshot() if a in m["pair"] for n in m["pair"])
     memory=[m for m in memory if m["other"] in contacts or m["event"]=="Broke trade agreement"]
     views = relationships(h,t,memory,contacts,houses,power,enemies,allies,dependencies)

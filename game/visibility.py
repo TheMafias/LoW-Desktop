@@ -103,10 +103,23 @@ class Intelligence:
         from collections import Counter
         visible,scouts=self.view(owner)
         counts=Counter()
-        for t in self.cargo(owner,trips):
-            step=t["step"]+1
-            own=t.get("sender",t.get("owner"))==owner
-            counts.update(t["path"][step:] if own else t["path"][step:step+1])
+        # Index this immutable planning batch once. A viewer sees its own
+        # remaining routes and only the next leg of visible foreign cargo.
+        if getattr(self, "_traffic_batch", None) is not trips:
+            self._traffic_batch=trips
+            self._routes={}
+            self._legs={}
+            for trip in trips:
+                sender=trip.get("sender",trip.get("owner"))
+                path,step=trip["path"],trip["step"]
+                if step+1<len(path):
+                    self._routes.setdefault(sender,Counter()).update(path[step+1:])
+                    self._legs.setdefault(path[step],[]).append((sender,path[step+1]))
+        counts.update(self._routes.get(owner,{}))
+        for pid in visible:
+            for sender,dest in self._legs.get(pid,()):
+                if sender!=owner:
+                    counts[dest]+=1
         for m in self.moving:
             if self.sees(owner,m):
                 counts.update(army_path(m,visible,scouts)[1:])

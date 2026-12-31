@@ -51,7 +51,7 @@ def bond(a,b):
 
 
 def access(a,b):
-    return bool(db.passages.find_one({"guest":a,"host":b}) or bond(a,b).get("pact") in ("mutual","offensive","defensive"))
+    return bool(db.passages.read(guest=a,host=b) or (db.marriages.read(_id="|".join(sorted((a,b)))) or {}).get("pact") in ("mutual","offensive","defensive"))
 
 
 def reactions(a,b,cause,authority=None,world=None,*,turn=None):
@@ -75,7 +75,7 @@ def reactions(a,b,cause,authority=None,world=None,*,turn=None):
     for name,h in houses.items():
         if name==a:
             continue
-        dislike = (db.strategies.find_one({"_id":h["id"]}) or {}).get("views",{}).get(a,{}).get("opinion",0)
+        dislike = (db.strategies.read(_id=h["id"]) or {}).get("views",{}).get(a,{}).get("opinion",0)
         conditional = cause not in ("claim","retaliation") or dislike<0
         penalty = max(t if name==b else 0,e if name in other and (cause!="claim" or dislike<0) else 0,
                       f if name in own else 0,n if conditional and name in neighbors.get(a,()) else 0,
@@ -134,11 +134,11 @@ def trespass(turn):
     from game.player import PLAYER_ID
     troops=defaultdict(Counter)
     hosts={}
-    for p in db.province_details.find():
+    for p in db.province_details.snapshot():
         host=hosts[p["id"]]=p.get("house")
         for g in p.get("foreign_units",[]):
             troops[host,g["owner_house"]][g["unit_id"]]+=g["count"]
-    for m in db.unit_movements.find({"status":"moving"}):
+    for m in db.unit_movements.indexed(status="moving"):
         troops[hosts.get(m.get("current_province_id")),m["owner_house"]][m["unit_id"]]+=m["count"]
     active=set()
     power=conflicts.power_map() if troops else {}

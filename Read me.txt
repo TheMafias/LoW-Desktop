@@ -1,4 +1,4 @@
-Lords of War for Windows x64
+Lords of War v0.1.48 for Windows x64
 
 Extract the entire ZIP to a folder you can write to.
 Double-click Lords of War.exe. Keep the files together. Hold Shift while launching for compatibility mode.

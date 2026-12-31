@@ -91,6 +91,29 @@ def roads(places):
     return network, {pid:p.get("is_sea") for pid,p in places.items()}
 
 
+def forecast_routes(places, graph, sea, logistics, wars):
+    """Share unopposed routes only while geography and access agree.
+
+    Military risk is viewer-specific. When raiders are present each forecast
+    must use its own intelligence, escort strength and risk estimates.
+    """
+    cache = _tick_roads.get()
+    if cache is None or getattr(logistics, "borders", True) or not isinstance(graph, RoadNetwork):
+        return {}
+    stamp = (id(graph), tuple((pid, bool(sea.get(pid)), p.get("house"),
+             bool(p.get("siege")), bool(p.get("occupation")),
+             tuple(g["owner_house"] for g in p.get("foreign_units",())),
+             repr(p.get("commercial"))) for pid,p in places.items()),
+             tuple((owner,frozenset(enemies)) for owner,enemies in wars.items() if owner is not None),
+             frozenset((r["actor"],r["target"]) for r in wars[None] if r["kind"]=="transit"))
+    # Resource and trade planners alternate between the full map and land only.
+    # Each cached topology keeps its own validated paths for this tick.
+    key=("tails",id(graph))
+    if key not in cache or cache[key][0]!=stamp:
+        cache[key]=stamp,{}
+    return cache[key][1]
+
+
 def cargo(origin, destination, resource, amount, path, places, automatic=False):
     if not path or len(path) < 2 or destination not in places or origin not in places:
         raise ValueError("No route between those towns.")
@@ -164,7 +187,7 @@ def save_order(origin, house, target, resource, amount, *, once=False, route_id=
     path=road(places,graph,sea,origin,target,wars)
     if by_sea:
         shipment = sea_cargo(places, naval.coastline(), origin, target, resource, amount,
-                             naval.busy(db.caravans.find()) if once else Counter())
+                             naval.reservations() if once else Counter())
     else:
         shipment = cargo(origin, target, resource, amount, path, places)
     if once:
@@ -218,13 +241,15 @@ def freight_plan(market=None, *, commit=False, logistics=None, departures=None, 
         add(pid,"Food","Fishing boats unloaded",amount)
     taken = set()
     trips = [dict(t) for t in db.caravans.snapshot()]
-    tails = {}
     if logistics is None:
         logistics=Logistics(places)
     if logistics is not None:
         logistics.freight_to.clear()
         for shipment in trips:
-            logistics.freight_to[shipment["destination"]].append(dict(shipment, weeks_left=travel.eta(shipment,places)))
+            path,step=shipment["path"],shipment.get("step",0)
+            weeks=(len(path)-1-step if shipment.get("ships") else
+                   max(0,sum(graph.costs.get(i,1) for i in path[step+1:])-shipment.get("elapsed",0)))
+            logistics.freight_to[shipment["destination"]].append(dict(shipment, weeks_left=weeks))
     assigned = naval.busy(trips)
     coast = naval.coastline() if any(t.get("ships") for t in trips) else None
     from game import customs
@@ -232,8 +257,9 @@ def freight_plan(market=None, *, commit=False, logistics=None, departures=None, 
     wars=embargoes()
     from game import roundtrip
     from game import merchant_fleets
+    tails=forecast_routes(places,graph,sea,logistics,wars)
     merchant_fleets.tick(places,wars,coast,commit,add,departures,arrivals,events)
-    _, returned = roundtrip.movement(trips,places,graph,sea,logistics,wars,assigned,coast,commit,add,events,arrivals)
+    _, returned = roundtrip.movement(trips,places,graph,sea,logistics,wars,assigned,coast,commit,add,events,arrivals,tails=tails)
     for trip in trips:
         if trip.get("carrier") or trip.get("merchant_fleet"):
             continue

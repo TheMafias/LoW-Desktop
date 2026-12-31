@@ -29,16 +29,36 @@ def distances(places, graph, goals):
 
 
 def front_power(left, right):
+    from game.storage import tick_cache
+    memo = tick_cache("front strength", "province_details", "unit_movements", "map_data")
+    left, right = frozenset(left), frozenset(right)
+    key = frozenset((left, right))
+    if key not in memo:
+        memo[key] = _front_power(left, right)
+    return dict(memo[key])
+
+
+def realm_distances(realm, places, graph, goals):
+    # Identify goals with the caller's own sight before sharing terrain costs.
+    memo = vars(realm).setdefault("_reinforcement_distances", {})
+    key = frozenset(goals)
+    if key not in memo:
+        memo[key] = distances(places,graph,goals)
+    return memo[key]
+
+
+def _front_power(left, right):
     from game.storage import db
-    from game.world import build_province_adjacency, simulation_map
+    from game.world import simulation_graph
     from game.combat import strength
     from helpers.units_helper import load_all_units
     places = {p["id"]:p for p in db.province_details.snapshot() if not p.get("is_sea")}
-    graph = build_province_adjacency(simulation_map())
+    graph = simulation_graph()
     units = load_all_units()
-    moving = list(db.unit_movements.find({"status":"moving"}))
+    moving = db.unit_movements.indexed(status="moving")
     result = Counter()
     for side, enemies in ((left,right),(right,left)):
+        side, enemies = set(side), set(enemies)
         goals = {pid for pid,p in places.items() if p.get("house") in enemies}
         goals.update(m["destination_province_id"] for m in moving
                      if m["owner_house"] in enemies and m.get("attack") and m.get("target_house") in side)
@@ -61,27 +81,28 @@ def reinforcement_scores(realm, candidates, war):
     from game import conflicts, garrisons
     from game.combat import strength
     from game.storage import db
-    from game.world import build_province_adjacency, simulation_map
+    from game.world import simulation_graph
     from helpers.units_helper import load_all_units
     own,foes = conflicts.sides(war["house"],war["target_house"],war)
     places = {p["id"]:p for p in realm.towns}
     goals = {pid for pid,p in places.items() if p.get("house") in foes
              or (p.get("house") in own and (p.get("siege") or {}).get("attacker") in foes)}
-    moving = list(db.unit_movements.find({"status":"moving"}))
+    moving = db.unit_movements.indexed(status="moving")
     from game.visibility import Intelligence
-    graph=build_province_adjacency(simulation_map())
+    graph=simulation_graph()
     intel=Intelligence(places,graph,moving)
     goals.update(m["destination_province_id"] for m in intel.orders(war["house"]) if m.get("attack")
                  and m["owner_house"] in foes and m.get("target_house") in own)
-    times = distances(places,graph,goals)
+    times = realm_distances(realm,places,graph,goals)
     units = load_all_units()
     scores = Counter()
+    by_owner = {}
+    for pid, weeks in times.items():
+        by_owner.setdefault(places[pid].get("house"), []).append((pid, weeks))
     for v in candidates:
         reports = realm.plans.get(v["id"],{}).get("assessment",{}).get("towns",{})
-        for pid,weeks in times.items():
+        for pid,weeks in by_owner.get(v["name"], ()):
             p = places[pid]
-            if p.get("house") != v["name"]:
-                continue
             report = reports.get(pid,{})
             guard = dict(report.get("guard") or {})
             guard.setdefault("stability",p.get("stability",100))

@@ -85,7 +85,7 @@ def ship(a,b,good,n,turn,relief=False,destination=None,formal=0,peace=None,*,pre
         return
     if good not in deals.GOODS:
         raise ValueError("Unknown resource.")
-    places={p["id"]:p for p in db.province_details.find() if not p.get("is_sea")}
+    places={p["id"]:p for p in db.province_details.snapshot() if not p.get("is_sea")}
     graph,sea=deals.roads(places)
     for src,p in places.items():
         if p["house"]!=a or p.get("stockpiles",{}).get(good,0)<n:
@@ -97,7 +97,7 @@ def ship(a,b,good,n,turn,relief=False,destination=None,formal=0,peace=None,*,pre
             stock=p["stockpiles"].copy()
             try:
                 trip=(deals.cargo(src,dst,good,n,road,places) if road else deals.sea_cargo(
-                    places,deals.naval.coastline(),src,dst,good,n,deals.naval.busy(db.caravans.find())))
+                    places,deals.naval.coastline(),src,dst,good,n,deals.naval.reservations()))
                 deals.reserve(stock,trip)
             except ValueError:
                 continue

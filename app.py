@@ -13,7 +13,9 @@ from routes import register_routes
 
 
 def create_app(data_dir):
+    from game.version import VERSION
     app = Flask(__name__)
+    app.config["GAME_VERSION"] = VERSION
     games = Campaigns(data_dir)
     app.extensions["campaigns"] = games
     games.startup()

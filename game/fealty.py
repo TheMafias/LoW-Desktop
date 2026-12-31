@@ -45,13 +45,13 @@ class Realm:
         self.turn = turn
         self.houses = {h["id"]:h for h in db.houses.find() if h.get("rank")}
         self.king = next((h for h in self.houses.values() if h.get("royal")),None)
-        self.towns = [p for p in db.province_details.find() if not p.get("is_sea")]
+        self.towns = [p for p in db.province_details.snapshot() if not p.get("is_sea")]
         self.land = Counter(p.get("house") for p in self.towns)
-        self.battles = list(db.battles.find())
+        self.battles = list(db.battles.snapshot())
         self.plans = {p["_id"]:p for p in db.strategies.snapshot()}
         self.active = [h for h in self.houses.values() if self.land[h["name"]]]
         self.by_name = {h["name"]:h for h in self.active}
-        self.wars = {(w["house"],w["target_house"]):w for w in db.house_relations.find({"relation":"war"})
+        self.wars = {(w["house"],w["target_house"]):w for w in db.house_relations.indexed(relation="war")
                      if w["house"] in self.by_name and w["target_house"] in self.by_name}
 
     def vassals(self, h):

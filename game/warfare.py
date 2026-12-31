@@ -50,7 +50,7 @@ def front(a, b, pact, turn, *, reports_for=None):
     battles = 10*(wins[a]-wins[b]) + round(2*(losses[b]-losses[a])/100)
     changed, occupied_count = Counter(), Counter()
     held, lost, conquered = [], [], []
-    for p in db.province_details.find():
+    for p in db.province_details.snapshot():
         owner = p.get("house")
         occ = p.get("occupation") or {}
         original = occ.get("original", war.get("starting_land",{}).get(p["id"]))
@@ -139,7 +139,7 @@ def release_pair(a,b,turn):
 
 
 def available(owner,side):
-    return [p for p in db.province_details.find() if not p.get("is_sea") and
+    return [p for p in db.province_details.snapshot() if not p.get("is_sea") and
             ((p.get("occupation") or {}).get("original",p.get("house"))==owner and
              (p.get("house")==owner or p.get("house") in side))]
 

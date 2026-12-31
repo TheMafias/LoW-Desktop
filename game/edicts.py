@@ -9,7 +9,7 @@ from game.world import get_house_relation
 
 
 def subjects(king):
-    land = {p.get("house") for p in db.province_details.find() if not p.get("is_sea")}
+    land = {p.get("house") for p in db.province_details.snapshot() if not p.get("is_sea")}
     return {h["name"]: h for h in db.houses.find({"royal":{"$ne": True}})
             if "allegiance" in h and h["name"] in land}
 

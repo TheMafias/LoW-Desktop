@@ -357,8 +357,10 @@ def barter(offer,buyer,seller,needs,spare,prices,buy_plan,sell_plan,shipping,*,r
     # A price-only appraisal may have no towns loaded. Use the origin's
     # transport constraints when supplied, and revalidate at dispatch.
     from game import roundtrip, naval
-    town=db.province_details.find_one({"id":src}) if db.connection is not None else None
-    target=db.province_details.find_one({"id":dst}) if town else None
+    if not any(spare[dst].get(g,0)>0 for g in needs.get(src,{})):
+        return None
+    town=db.province_details.read(id=src) if db.connection is not None else None
+    target=db.province_details.read(id=dst) if town else None
     vehicle=roundtrip.current(src,dst,{src:town,dst:target}) if target else None
     limit = None
     if vehicle:

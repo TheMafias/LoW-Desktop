@@ -113,8 +113,8 @@ def budget(lord, enemy, since):
     if not row:
         row = dict(_id=key,limit=max(0,lord.get("treasury",0)//5),spent=0)
         db.war_budgets.insert_one(row)
-    pending = [(h.get("summons") or {}).get("offer") or {} for h in db.houses.find()]
-    pending.extend(db.envoys.find())
+    pending = [(h.get("summons") or {}).get("offer") or {} for h in db.houses.snapshot()]
+    pending.extend(db.envoys.snapshot())
     held = sum(o.get("price",0) for o in pending if o.get("budget_key")==key)
     reserved = sum(o.get("amount",0) for o in pending if o.get("sponsor")==lord["id"]
                    and o.get("good")=="Gold")

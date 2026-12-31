@@ -192,7 +192,7 @@ def review(turn,places,houses,needs,spare,councils,budgets,graph,sea,active,*,do
             if options:
                 t,hub=min(options);catch[hub].append(pid);dist[hub,pid]=t
     deployed = {t["origin"] for t in db.military_freight.find() if t.get("ships")}
-    assigned=naval.busy(trips); currents={f['home']:f for f in fleets if f.get('ai') and places.get(f['home'],{}).get('house')==f['owner']}
+    assigned=naval.busy(trips); currents={f['home']:dict(f) for f in fleets if f.get('ai') and places.get(f['home'],{}).get('house')==f['owner']}
     pending=forecast_incoming(places,fleets,trips)
     pending_new=defaultdict(list); projected=Counter(); booked_pairs={frozenset((f['home'],r['target'])) for f in fleets if f.get('voyage') for r in f['voyage']['orders'][f['voyage']['index']:]}
     signed_pairs={d['pair'] for d in active}; planned_ports=set()
@@ -214,13 +214,18 @@ def review(turn,places,houses,needs,spare,councils,budgets,graph,sea,active,*,do
             p=places[pid];report=reports.get(pid,{})
             demand_cache[k]=forecast_need(report,g,p['stockpiles'].get(g,0),arrival,cycle,pending[pid,g],needs.get(pid,{}).get(g,0),storehouse.capacity(p))
         return max(0,demand_cache[k]-projected[pid,g])
+    delivery_times={}
     def terminal_alloc(hub,source,g,n,eta,cycle):
         # Compare full port-to-door travel with land; an inland feeder is never free.
         result={}
         for pid in sorted(catch[hub],key=lambda p:(p!=hub,places[p]['stockpiles'].get(g,0),p)):
             if pid==source: continue
-            last=dist.get((hub,pid),0); direct=ai.road(places,graph,sea,source,pid,wars,rc)
-            direct_time=travel.points(direct,places) if direct else 999
+            last=dist.get((hub,pid),0)
+            if not need(pid,g,eta+last,cycle): continue
+            if (source,pid) not in delivery_times:
+                route=ai.road(places,graph,sea,source,pid,wars,rc)
+                delivery_times[source,pid]=(bool(route),travel.points(route,places) if route else 999)
+            direct,direct_time=delivery_times[source,pid]
             if pid!=hub and eta+last>=direct_time: continue
             # For urgent deficits, do not monopolize nearer land relief with a slower sea shipment.
             if places[pid]['stockpiles'].get(g,0)<1 and direct and direct_time<eta+last: continue
@@ -373,7 +378,7 @@ def domestic_investment(places,houses,plans,graph,coast,turn):
         series=r.get('seasonal',{}).get(g,()); return sum(series)/len(series) if series else r.get('production',{}).get(g,0)-r.get('use',{}).get(g,0)
     port_upkeep={g.title():n for g,n in port_spec.get('upkeep',{}).items()}
     for a,ids in groups.items():
-        if len(ids)<2:continue
+        if len(ids)<2 or not ai.review_due(a,turn):continue
         plan=plans[a];reports=plan['assessment']['towns']
         if plan.get('emergency'):continue
         best=None

@@ -93,7 +93,7 @@ def route_mode(source,target,places,land,amount,busy_ships=None,by_sea=False,coa
     if sea_possible:
         coast=coast or naval.coastline()
         passage=naval.passage(coast,source,target)
-        assigned=busy_ships if busy_ships is not None else naval.busy(db.caravans.snapshot())
+        assigned=busy_ships if busy_ships is not None else naval.reservations()
         holds=sum(naval.holds(places[source],assigned,source))
         if passage and holds and (by_sea or not land or cycle(passage,places,True)<cycle(land,places)):
             wanted=min(holds,max(1,amount))
@@ -208,7 +208,7 @@ def cargo_groups(trips):
         if t.get('carrier') and not t.get('merchant_fleet'): groups[t['carrier']].append(t)
     return groups
 
-def movement(trips,places,graph,sea,logistics,wars,assigned,coast,commit,add,events,arrivals):
+def movement(trips,places,graph,sea,logistics,wars,assigned,coast,commit,add,events,arrivals,*,tails=None):
     """Move each physical carrier once, then load its return at actual arrival."""
     from game import customs,waters
     from game.caravans import blockaded
@@ -217,10 +217,12 @@ def movement(trips,places,graph,sea,logistics,wars,assigned,coast,commit,add,eve
     from game.loyalty import adjust,severe
     turn=db.campaign.find_one()["turn"]+WEEK
     groups=cargo_groups(trips)
-    patches={}; tails={}; reverse_market=None; free=[]
+    routes=states()
+    patches={}; reverse_market=None; free=[]
+    if tails is None: tails={}
     for carrier,rows in groups.items():
         lead=next((r for r in rows if not r.get('carrier_secondary')),rows[0])
-        state=states().get(carrier)
+        state=routes.get(carrier)
         if not state: continue
         origin,dest=lead['origin'],lead['destination']
         home=state['home']; owner=state['owner']
@@ -239,7 +241,7 @@ def movement(trips,places,graph,sea,logistics,wars,assigned,coast,commit,add,eve
         step=lead['step']; path=list(lead['path']); elapsed=lead.get('elapsed',0)
         if not lead.get('ships'):
             pos=path[step]
-            tail_key=(pos,dest,owner,lead.get('receiver'))
+            tail_key=(pos,dest,owner,lead.get('receiver'),False)
             if tail_key not in tails:
                 tails[tail_key]=customs.path(places,graph,sea,pos,dest,owner,wars,wars[None],
                        risk_for=lambda x,y:8*logistics.known_risk(x,y,owner,lead.get('receiver')))
@@ -249,8 +251,11 @@ def movement(trips,places,graph,sea,logistics,wars,assigned,coast,commit,add,eve
             path=path[:step]+list(tail)
             if any(places.get(pid,{}).get('siege') for pid in path[step:step+2]): continue
             if step+1<len(path):
-                temp=dict(lead,path=path,elapsed=elapsed)
-                elapsed=travel.advance(temp,tail,places)
+                # The next leg was already compared with the saved one above.
+                cost=graph.costs.get(tail[1]) if hasattr(graph,"costs") else None
+                if cost is None:
+                    cost=travel.cost(places[tail[1]])
+                elapsed=0 if elapsed+1>=cost else elapsed+1
                 if elapsed:
                     if commit:
                         patches.update({r['_id']:{'path':path,'elapsed':elapsed} for r in rows})
@@ -368,7 +373,7 @@ def movement(trips,places,graph,sea,logistics,wars,assigned,coast,commit,add,eve
         if commit:
             for r in rows: db.caravans.delete_one({'_id':r['_id']})
             for r in lines(plan,turn,True): db.caravans.insert_one(r)
-    if commit and patches: db.caravans.update_batch(patches)
+    if commit and patches: db.caravans.update_batch(patches, take_ownership=True)
     return groups,free
 
 def town_report(town):

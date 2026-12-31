@@ -34,13 +34,23 @@ def ocean(coast):
 
 
 def tier(place):
-    from game.economy import normalize_building_states
-    return max((1 if s["name"]=="Port" else int(s["name"].split()[1])
-                for s in normalize_building_states(place)
-                if s["status"] in ("finished","upgrading") and s["name"] in PORTS),default=0)
+    # Same eligibility as normalize_building_states, without allocating a
+    # normalized copy of every building for a single port lookup.
+    states=place.get("buildings_state")
+    if isinstance(states,list) and states:
+        level=0
+        for state in states:
+            if isinstance(state,dict):
+                rank=PORT_LEVEL.get(state.get("name"),0)
+                if rank>level and state.get("status") not in ("construction","dismantling"):
+                    level=rank
+        return level
+    legacy=place.get("buildings")
+    return max((PORT_LEVEL.get(n,0) for n in legacy if isinstance(n,str)),default=0) if isinstance(legacy,list) else 0
 
 
-PORTS={"Port",*(f"Tier {i} Port" for i in range(2,6))}
+PORT_LEVEL={"Port":1,**{f"Tier {i} Port":i for i in range(2,6)}}
+PORTS=set(PORT_LEVEL)
 
 
 def ready(place):
@@ -135,7 +145,7 @@ def load_ships(place, assigned, amount, origin=None):
 
 def troop_reservations(counts):
     seen=set()
-    for stack in db.unit_movements.find({"status":"moving"}):
+    for stack in db.unit_movements.indexed(status="moving"):
         if stack.get("voyage") and stack["army_id"] not in seen:
             assign(counts,stack["voyage"])
             seen.add(stack["army_id"])
@@ -148,9 +158,18 @@ def physical_busy(trips):
             t=dict(t); t.pop("merchant_fleet",None)
         assign(counts,t)
     troop_reservations(counts)
-    for t in db.military_freight.find():
+    for t in db.military_freight.snapshot():
         assign(counts,t)
     return counts
+
+def reservations():
+    """Return a private counter so a planner can reserve hulls locally."""
+    from game.storage import tick_cache
+    memo = tick_cache("assigned hulls", "caravans", "unit_movements", "military_freight", "merchant_fleets", "province_details")
+    if "busy" not in memo:
+        memo["busy"] = busy(db.caravans.snapshot())
+    return memo["busy"].copy()
+
 
 def busy(trips):
     # All assigned hulls are unavailable to independent shipping, even docked.
@@ -159,7 +178,7 @@ def busy(trips):
     for t in trips:
         assign(counts,t)
     troop_reservations(counts)
-    for t in db.military_freight.find():
+    for t in db.military_freight.snapshot():
         assign(counts,t)
     return counts
 
@@ -247,13 +266,14 @@ def advance_shipyards():
     from game.player import PLAYER_ID
     events = []
     controlled = {h["name"] for h in db.houses.find({"owner_id": PLAYER_ID})}
-    for place in db.province_details.find():
+    for place in db.province_details.snapshot():
         orders=jobs(place)
         if not orders or place.get("siege") or place.get("occupation") or not ready(place):
             continue
-        fleet=place.get("fleet",{})
-        stock = place.get("stockpiles",{})
-        for job,due,short in shipyard_plan(place,stock):
+        orders=[dict(job) for job in orders]
+        fleet=dict(place.get("fleet",{}))
+        stock = dict(place.get("stockpiles",{}))
+        for job,due,short in shipyard_plan(dict(place,shipbuilding=orders),stock):
             if short:
                 continue
             for good,n in due.items():
@@ -267,7 +287,7 @@ def advance_shipyards():
         db.province_details.update_one({"id":place["id"]},dict(shipbuilding=[j for j in orders if j["weeks"]>0],fleet=fleet,stockpiles=stock))
     state=waters.get()
     if state:
-        waters.synchronize(state,{p["id"]:p for p in db.province_details.find()})
+        waters.synchronize(state,{p["id"]:p for p in db.province_details.snapshot()})
         waters.save(state)
     return events
 

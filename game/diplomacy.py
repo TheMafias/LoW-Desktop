@@ -52,7 +52,7 @@ def change(a, b, state, turn, **fields):
             for army in armies(moving,load_all_units()):
                 halt(army,"Peace agreed")
         if state == "war":
-            fields["starting_land"] = {p["id"]:p["house"] for p in db.province_details.find()
+            fields["starting_land"] = {p["id"]:p["house"] for p in db.province_details.snapshot()
                                        if p.get("house") in (a,b) and not p.get("is_sea")}
         if prior=="war" and state!="war":
             from game.siege import restore

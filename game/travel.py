@@ -5,7 +5,10 @@ COST = {"Plains": 5, "Grassland": 5, "Forest": 6, "Hills": 7, "Mountains": 9, "S
 def has_road(place):
     states = place.get("buildings_state")
     if states:
-        return any(b.get("name")=="Dirt road" and b.get("status","finished")=="finished" for b in states)
+        for b in states:
+            if b.get("name")=="Dirt road" and b.get("status","finished")=="finished":
+                return True
+        return False
     return "Dirt road" in (place.get("buildings") or ())
 
 

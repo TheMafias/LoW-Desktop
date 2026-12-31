@@ -10,18 +10,26 @@ def group(pact):
 
 
 def sides(a, b, pact):
-    war = group(pact)
+    key = pact.get("conflict")
+    war = db.war_sides.read(_id=key) if key else None
     if not war:
         return [a], [b]
-    left, right = war["sides"]
+    left, right = map(list,war["sides"])
     return (left, right) if a in left else (right, left)
 
 
 def participants(name):
-    for war in db.war_sides.find():
-        for side in war["sides"]:
-            if name in side:
-                yield side
+    from game.storage import tick_cache
+    memo = tick_cache("coalition membership", "war_sides")
+    if "members" not in memo:
+        members = defaultdict(list)
+        for war in db.war_sides.snapshot():
+            for side in war["sides"]:
+                for member in side:
+                    members[member].append(side)
+        memo["members"] = members
+    for side in memo["members"].get(name, ()):
+        yield list(side)
 
 
 def comrades(a, b):
@@ -33,7 +41,7 @@ def forces(provinces=None, moving=None):
     if provinces is None:
         provinces = db.province_details.snapshot()
     if moving is None:
-        moving = db.unit_movements.find({"status":"moving"})
+        moving = db.unit_movements.indexed(status="moving")
     for p in provinces:
         troops[p.get("house")].update(p.get("units") or {})
         for g in p.get("foreign_units", []):

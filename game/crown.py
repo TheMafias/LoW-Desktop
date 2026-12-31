@@ -86,7 +86,7 @@ def review_crown(turn):
     if not king:
         return []
     events = []
-    lands = {p.get("house") for p in db.province_details.find() if not p.get("is_sea")}
+    lands = {p.get("house") for p in db.province_details.snapshot() if not p.get("is_sea")}
     subjects = sorted((h for h in db.houses.find({"overlord_id": king["id"]})
                        if "allegiance" in h and h["name"] in lands), key=lambda h: h["allegiance"])
     subsidized = king.get("next_patronage", 0) > turn

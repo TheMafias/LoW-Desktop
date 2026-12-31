@@ -12,6 +12,15 @@ def simulation_map():
     return next((m for m in db.map_data.snapshot() if m.get("name")=="map"), {})
 
 
+def simulation_graph():
+    """Read-only topology for planners during this tick."""
+    from game.storage import tick_cache
+    memo = tick_cache("topology", "map_data")
+    if "graph" not in memo:
+        memo["graph"] = build_province_adjacency(simulation_map())
+    return memo["graph"]
+
+
 def build_province_adjacency(map_doc):
     provinces = [p for p in map_doc.get("provinces", []) if isinstance(p, dict)]
     blocked = set(map_doc.get("blocked_edges", ()))
@@ -210,11 +219,11 @@ def get_house_relation(house_a, house_b):
     if not house_a or not house_b or house_a == house_b:
         return "self"
     # Royal allegiance is political. Only a personal vassal pact grants military access.
-    house_a_doc = db.houses.find_one({"name": house_a}, {"_id": 0, "overlord_id": 1, "id": 1, "royal": 1}) or {}
-    house_b_doc = db.houses.find_one({"name": house_b}, {"_id": 0, "overlord_id": 1, "id": 1, "royal": 1}) or {}
+    house_a_doc = db.houses.read(name=house_a) or {}
+    house_b_doc = db.houses.read(name=house_b) or {}
     relations_found = set()
     for first,second in ((house_a,house_b),(house_b,house_a)):
-        for record in db.house_relations.find({"house":first,"target_house":second}):
+        for record in db.house_relations.indexed(house=first,target_house=second):
             if record.get("relation"):
                 relations_found.add(record["relation"])
     if "war" in relations_found:
@@ -233,6 +242,14 @@ def get_house_relation(house_a, house_b):
 
 
 def military_relation(a,b):
+    from game.storage import tick_cache
+    memo=tick_cache("march access","houses","house_relations","war_sides","passages","marriages")
+    if (a,b) not in memo:
+        memo[a,b]=_military_relation(a,b)
+    return memo[a,b]
+
+
+def _military_relation(a,b):
     from game.conflicts import comrades
     relation = get_house_relation(a,b)
     from game.accords import access

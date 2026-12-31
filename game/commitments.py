@@ -19,10 +19,10 @@ def refresh(turn):
         if lord and lord!=h["name"]:
             tie(h["name"],lord,"Feudal allegiance",5)
             tie(lord,h["name"],"Sworn vassal",5)
-    for row in db.house_relations.find():
+    for row in db.house_relations.snapshot():
         if row["relation"]=="ally":
             tie(row["house"],row["target_house"],"Swore alliance",15)
-    for p in db.province_details.find():
+    for p in db.province_details.snapshot():
         if p.get("occupation"):
             tie(p["occupation"]["original"],p["house"],"Occupied settlement",-15,p["id"])
     changes={}

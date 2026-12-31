@@ -52,7 +52,7 @@ def border_order(name,towns,plan,graph,land,enemies,allies,units,output,turn,int
                     from game.visibility import Intelligence
                     intel=Intelligence.current(graph)
                 for collection in (db.caravans,db.military_freight):
-                    for t in intel.cargo(name,collection.find()):
+                    for t in intel.cargo(name,collection.snapshot()):
                         if t.get("owner",t.get("sender"))!=name:
                             traffic[frozenset(t["path"][t["step"]:t["step"]+2])]+=1
             score=share*benefit+traffic[frozenset((pid,dst))]*15-rate*sum(free.values())*3

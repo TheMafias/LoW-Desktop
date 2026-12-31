@@ -18,7 +18,7 @@ def lookup(leader,enemy):
 
 
 def columns(op,units):
-    return list(armies(db.unit_movements.find({"status":"moving","operation":op["_id"]}),units))
+    return list(armies(db.unit_movements.indexed(status="moving",operation=op["_id"]),units))
 
 
 def release(group,reason):
@@ -107,7 +107,7 @@ def context():
     houses={h["name"]:h for h in db.houses.find() if h.get("name")}
     councils={p["_id"]:p for p in db.strategies.snapshot()}
     plans={n:councils.get(h["id"],{}) for n,h in houses.items()}
-    land={p["id"]:p for p in db.province_details.find() if not p.get("is_sea")}
+    land={p["id"]:p for p in db.province_details.snapshot() if not p.get("is_sea")}
     graph=build_province_adjacency(simulation_map())
     players={n for n,h in houses.items() if h.get("owner_id")==PLAYER_ID}
     moving=list(db.unit_movements.find({"status":"moving"}))
@@ -130,14 +130,21 @@ def candidates(op,own,goal,group,net,units,extra):
     dest=op["path"][0]
     committed=Counter(a["owner_house"] for a in group)
     sources={a["origin_province_id"] for a in group}
+    # A supplied march cannot be faster than an unrestricted march across
+    # friendly land. Avoid supply searches for unreachable or distant allies.
+    from game.front_power import distances
+    side=set(own)
+    safe={pid:p for pid,p in net.land.items() if p.get("house") in side}
+    minimum=distances(safe, net.graph, {dest})
     for n in own:
         plan=net.plans.get(n,{})
         if (n in net.controlled or committed[n]>=(2 if extra else 1) or n in op["declined"]
                 or not plan or plan.get("emergency") or goal.get("replies",{}).get(n)=="Declined"):
             continue
         choices=[]
-        for pid,p in net.land.items():
-            if (p.get("house")!=n or pid in net.threats or pid in sources or p.get("occupation")
+        for pid in net.estates.get(n, ()):
+            p=net.land[pid]
+            if (minimum.get(pid,27)>26 or p.get("house")!=n or pid in net.threats or pid in sources or p.get("occupation")
                     or p.get("siege") or p.get("hunger_weeks")):
                 continue
             report=plan.get("assessment",{}).get("towns",{}).get(pid)

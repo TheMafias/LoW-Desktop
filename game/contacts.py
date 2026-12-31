@@ -7,7 +7,7 @@ from game.world import build_province_adjacency
 
 def land_neighbors(houses, places=None, graph=None):
     if places is None:
-        places = {p["id"]: p for p in db.province_details.find() if not p.get("is_sea")}
+        places = {p["id"]: p for p in db.province_details.snapshot() if not p.get("is_sea")}
     if graph is None:
         graph = build_province_adjacency(simulation_map())
     owners = {pid: p["house"] for pid, p in places.items()

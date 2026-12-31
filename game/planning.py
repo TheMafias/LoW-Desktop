@@ -635,7 +635,7 @@ def budget(houses, estates, turn):
     from game.storage import db
     troops = forces()
     year = date_for(turn).year
-    books = {b["_id"]:b for b in db.gold_books.find()}
+    books = {b["_id"]:b for b in db.gold_books.snapshot()}
     payments = Counter()
     for debt in db.tributes.find():
         payments[debt["payer"]] += debt["remaining"]*debt["amount"]

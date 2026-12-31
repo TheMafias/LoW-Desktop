@@ -36,7 +36,7 @@ def review(turn):
     for m in intel.moving:
         if m.get("attack") and m.get("target_house") and intel.sees(m["target_house"],m):
             threats[m["destination_province_id"]] += m["count"]
-    for town in db.province_details.find():
+    for town in db.province_details.snapshot():
         if town.get("is_sea"):
             continue
         pid, name = town["id"], town.get("house")

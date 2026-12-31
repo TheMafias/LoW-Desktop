@@ -173,6 +173,19 @@ def tick_snapshots():
 _snapshots = ContextVar("tick_snapshots", default=None)
 
 
+def tick_cache(name, *kinds):
+    """Per-store memo for derived data, reset after any dependency changes."""
+    cache = _snapshots.get()
+    if cache is None:
+        return {}
+    store = current_store.get()
+    key = store, "derived", name, kinds
+    stamp = tuple(cache.get((store, kind, "revision"), 0) for kind in kinds)
+    if key not in cache or cache[key][0] != stamp:
+        cache[key] = stamp, {}
+    return cache[key][1]
+
+
 class Collection:
     def __init__(self, store, kind):
         self.store = store
@@ -188,10 +201,61 @@ class Collection:
             cache[key] = tuple(self._rows({}))
         return cache[key]
 
+    def indexed(self, **where):
+        """Read-only matches in row order. Only use for scalar equality queries."""
+        cache = _snapshots.get()
+        if cache is None:
+            return tuple(self.find(where))
+        fields = tuple(where)
+        indexes = cache.setdefault((self.store, self.kind, "indexes"), {})
+        rows = self.snapshot()
+        if fields not in indexes:
+            index = {}
+            for position,row in enumerate(rows):
+                key = tuple(row.get(k) for k in fields)
+                index.setdefault(key, []).append(position)
+            indexes[fields] = index
+        return tuple(rows[i] for i in indexes[fields].get(tuple(where.values()), ()))
+
+    def read(self, **where):
+        if _snapshots.get() is None:
+            return self.find_one(where)
+        return next(iter(self.indexed(**where)), None)
+
     def _invalidate(self):
         cache = _snapshots.get()
         if cache is not None:
+            version = self.store, self.kind, "revision"
+            cache[version] = cache.get(version, 0) + 1
             cache.pop((self.store, self.kind), None)
+            cache.pop((self.store, self.kind, "indexes"), None)
+
+    def _written(self, data, key):
+        # Keep old readers stable and detach nested values from the writer.
+        cache = _snapshots.get()
+        if cache is None:
+            return
+        table = self.store, self.kind
+        version = (*table, "revision")
+        cache[version] = cache.get(version, 0) + 1
+        rows = cache.get(table)
+        if rows is None:
+            return
+        value = json.loads(data, object_hook=_decode) if '"$datetime"' in data else json.loads(data)
+        indexes = cache.setdefault((*table, "indexes"), {})
+        if ("_id",) not in indexes:
+            indexes["_id",] = {(row["_id"],):[i] for i,row in enumerate(rows)}
+        positions = indexes["_id",].get((key,))
+        if not positions:
+            self._invalidate()
+            return
+        pos = positions[0]
+        old = rows[pos]
+        cache[table] = rows[:pos] + (value,) + rows[pos+1:]
+        # Positions survive replacements. Only changed columns require rebuilding.
+        for fields in tuple(indexes):
+            if any(old.get(k) != value.get(k) for k in fields):
+                del indexes[fields]
 
     def _rows(self, where):
         sql = "SELECT data FROM records WHERE kind=?"
@@ -247,17 +311,19 @@ class Collection:
         _whole_goods(self.kind, updated)
         if updated == row:
             return 0
-        self._invalidate()
+        data = json.dumps(updated, default=_encode)
         self.store.connection.execute("UPDATE records SET data=? WHERE kind=? AND key=?",
-            (json.dumps(updated, default=_encode), self.kind, row["_id"]))
+            (data, self.kind, row["_id"]))
+        self._written(data, row["_id"])
         return 1
 
-    def update_batch(self, patches):
-        """Apply one patch per existing record in a simulation phase, keyed by _id."""
+    def update_batch(self, patches, *, loaded=None, take_ownership=False):
+        """Apply patches keyed by _id. Owned phase output must never be edited afterwards."""
         if not patches:
             return
         with self.store.transaction():
-            rows = self.snapshot()
+            # Callers with complete rows from the same transaction can avoid a reread.
+            rows = self.snapshot() if loaded is None else loaded
             changes = {}
             batch = []
             for row in rows:
@@ -276,7 +342,10 @@ class Collection:
             self._invalidate()
             self.store.connection.executemany("UPDATE records SET data=? WHERE kind=? AND key=?", batch)
             cache = _snapshots.get()
-            if cache is not None:
+            if cache is not None and loaded is None:
+                if not take_ownership:
+                    for data, _, key in batch:
+                        changes[key] = json.loads(data, object_hook=_decode) if '"$datetime"' in data else json.loads(data)
                 cache[self.store, self.kind] = tuple(changes.get(r["_id"], r) for r in rows)
 
     def update_many(self, where, changes):

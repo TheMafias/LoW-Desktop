@@ -20,6 +20,15 @@ def slugify(text):
 
 
 def load_schema_defaults():
+    from copy import deepcopy
+    from game.storage import tick_cache
+    cache = tick_cache("province defaults")
+    if SCHEMA_PATH not in cache:
+        cache[SCHEMA_PATH] = _schema_defaults()
+    return deepcopy(cache[SCHEMA_PATH])
+
+
+def _schema_defaults():
     if not os.path.exists(SCHEMA_PATH):
         return {}
     try:

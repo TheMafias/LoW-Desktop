@@ -308,13 +308,15 @@ def apply_house_command(command, province_ids, resources, building_by_name, buil
             return build_command_result("failed", "Not enough troops remain at the starting province.")
         if adjacency is None:
             adjacency = build_province_adjacency(simulation_map())
-        land = list(db.province_details.find())
-        paths = army_routes(province_id, house_name, adjacency,
-                            {p["id"]: p.get("is_sea") for p in land},
-                            {p["id"]: p.get("house") for p in land}, militia="militia" in force)
-        path = paths.get(target)
+        land = db.province_details.snapshot()
+        planned = march_plan and (operation or command.get("owner_id")!=PLAYER_ID)
+        if not planned or (payload.get("by_sea") and command_type=="march"):
+            paths = army_routes(province_id, house_name, adjacency,
+                                {p["id"]: p.get("is_sea") for p in land},
+                                {p["id"]: p.get("house") for p in land}, militia="militia" in force)
+            path = paths.get(target)
         stops = []
-        if march_plan and (operation or command.get("owner_id")!=PLAYER_ID):
+        if planned:
             path,stops = march_plan
             if (path[0]!=province_id or path[-1]!=target or
                     any(y not in adjacency.get(x,()) for x,y in zip(path,path[1:]))):
@@ -330,7 +332,9 @@ def apply_house_command(command, province_ids, resources, building_by_name, buil
             path = [province_id,target]
         if not path:
             return build_command_result("failed", "No permitted route. Check borders and diplomacy.")
-        destination = next(p for p in land if p["id"] == target)
+        destination = next((p for p in land if p["id"] == target),None)
+        if not destination:
+            return build_command_result("failed", "Destination unavailable.")
         enemy = get_house_relation(house_name, destination.get("house")) == "war"
         if enemy and destination.get("siege"):
             from game.siege import can_join

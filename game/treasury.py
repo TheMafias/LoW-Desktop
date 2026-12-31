@@ -43,14 +43,15 @@ def period(turn):
 
 def save_books(books):
     """Flush each weekly journal once, preserving the order of its entries."""
+    existing = {hid:book for hid,(previous,book) in books.items() if previous}
+    if existing:
+        db.gold_books.update_batch(existing, loaded=[books[hid][0] for hid in existing])
     for hid,(previous,book) in books.items():
-        if previous:
-            db.gold_books.update_loaded(previous,book)
-        else:
+        if not previous:
             db.gold_books.insert_one({"_id":hid,**book})
 
 
-def post_gold(house, amount, label, turn=None, *, receipts=None, books=None):
+def post_gold(house, amount, label, turn=None, *, receipts=None, books=None, balances=None):
     """Update the balance and journal together, including inside a simulated week."""
     if not amount and receipts is None:
         return
@@ -82,7 +83,10 @@ def post_gold(house, amount, label, turn=None, *, receipts=None, books=None):
             save_books({hid:(previous,book)})
         else:
             books[hid] = previous,book
-        db.houses.update_one({"id": house["id"]}, changes)
+        if balances is None:
+            db.houses.update_one({"id": house["id"]}, changes)
+        else:
+            balances.setdefault(house["_id"],{}).update(changes)
         house.update(changes)
 
 
@@ -104,14 +108,17 @@ def payroll(house, forces):
     return dict(wages=wages, due=wages + arrears, arrears=arrears)
 
 
-def pay_soldiers(house, forces, turn, *, books=None):
+def pay_soldiers(house, forces, turn, *, books=None, balances=None):
     bill = payroll(house, forces)
     paid = min(bill["due"], max(0, house.get("treasury", 0)))
     balance = (bill["due"] - paid)*SOLDIER_WEEKS
     with db.transaction():
-        post_gold(house, -paid, "Soldier wages", turn, books=books)
+        post_gold(house, -paid, "Soldier wages", turn, books=books, balances=balances)
         if balance != house.get("wage_balance", 0):
-            db.houses.update_one({"id":house["id"]}, {"wage_balance":balance})
+            if balances is None:
+                db.houses.update_one({"id":house["id"]}, {"wage_balance":balance})
+            else:
+                balances.setdefault(house["_id"],{})["wage_balance"]=balance
             house["wage_balance"] = balance
     return paid
 

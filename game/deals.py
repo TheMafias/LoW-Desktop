@@ -23,7 +23,7 @@ def participants(offer):
 
 
 def embargoes():
-    blocked = {None:list(db.restrictions.snapshot())}
+    blocked = {None:customs.TradeRules(db.restrictions.snapshot())}
     for row in db.house_relations.snapshot():
         if row.get("relation") != "war":
             continue
@@ -155,6 +155,8 @@ def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=
         for source, stock in spare.items():
             if places[source].get("siege") or places[source].get("house") != seller["name"]:
                 continue
+            if not any(gap and stock.get(g,0)>0 for g,gap in short.items()):
+                continue
             vehicle=roundtrip.current(source,target,places)
             if vehicle and vehicle.get("active"): continue
             land = None
@@ -184,6 +186,8 @@ def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=
                 amount = int(min(gap, stock[good]))
                 if limit is not None:
                     amount = min(amount, limit)
+                if amount<=0:
+                    continue
                 if land is None:
                     land = (list(graph.shortest(source,target)) if open_roads else
                             road(places,graph,sea,source,target,wars))
@@ -195,7 +199,9 @@ def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=
                             passage = naval.passage(coast,source,target)
                     if not land and not passage:
                         break
-                sea_route = passage and (not vehicle or vehicle.get("by_sea")) and (not land or len(passage)-1<travel.points(land,places) or
+                    costs = getattr(graph, "costs", None)
+                    land_time = (sum(costs[i] for i in land[1:]) if costs else travel.points(land,places)) if land else 0
+                sea_route = passage and (not vehicle or vehicle.get("by_sea")) and (not land or len(passage)-1<land_time or
                                           good!="Mounts" and stock["Mounts"]*UNITS_PER_MOUNT<amount)
                 if sea_route:
                     amount = min(amount,sum(naval.holds(places[source],busy,source)))
@@ -213,13 +219,14 @@ def best_offer(buyer, seller, places, needs, spare, graph, sea, prices, council=
                 if partners and seller["name"] not in partners and sum(partners.values())>=10:
                     familiarity = 1.4
                 urgency = policy.get("prices",{}).get(good,1)
-                duration = len(path)-1 if sea_route else travel.points(path,places)
+                duration = len(path)-1 if sea_route else land_time
                 rating = (priority, amount*urgency*familiarity/(price*duration), -duration)
                 if best is None or rating > best[0]:
                     trip = (sea_cargo(places,coast,source,target,good,amount,busy) if sea_route
                             else cargo(source,target,good,amount,path,places))
                     best = rating, dict(trip, gold=0 if aid else price*amount, shortage=gap,aid=aid,
-                                        interval=roundtrip.cycle(path,places,bool(sea_route)))
+                                        interval=max(1,2*duration if sea_route else
+                                                     2*duration+travel.cost(places[source])-travel.cost(places[target])))
     return best
 
 
@@ -864,7 +871,8 @@ def metal_recovery(plan, town, debt, trust, contracted, domestic):
 
 def review(turn):
     houses = {h["name"]:h for h in db.houses.find()}
-    places = {p["id"]:p for p in db.province_details.find() if not p.get("is_sea")}
+    places = {p["id"]:dict(p,stockpiles=dict(p.get("stockpiles") or {}))
+              for p in db.province_details.snapshot() if not p.get("is_sea")}
     events,used = [],set()
     deficits = {}
     # The domestic market and already loaded caravans are deducted in outlook.
@@ -886,7 +894,7 @@ def review(turn):
             stock[good] = max(0,stock[good]-opening[pid][good]+signed[pid][good])
     agreements = {d["pair"] for d in active}
     rates = terms.allocate(needs,spare,active)
-    books = {b["_id"]:b for b in db.gold_books.find()}
+    books = {b["_id"]:b for b in db.gold_books.snapshot()}
     budgets = {}
     for name,h in houses.items():
         plan = councils.get(h["id"])
@@ -996,7 +1004,7 @@ def review(turn):
             pairs.append((a,b,commercial,friendly))
     prices = load_trade_prices().get("prices",{})
     candidates = []
-    shipping = (naval.coastline(),naval.busy(db.caravans.find())) if any(
+    shipping = (naval.coastline(),naval.reservations()) if any(
         naval.merchants(p) for p in places.values()) else None
     penalties = terms.penalties(turn)
     recent_spot = {r["_id"] for r in db.spot_purchases.find() if r["until"]>turn}
@@ -1263,7 +1271,7 @@ def select_route(offer, form, places):
         updated.update(path=path,mounts=mount_cost(offer["amount"],offer["resource"]))
     else:
         trip = sea_cargo(places,naval.coastline(),src,dst,offer["resource"],offer["amount"],
-                         naval.busy(db.caravans.find()))
+                         naval.reservations())
         updated.update(trip)
     return updated
 

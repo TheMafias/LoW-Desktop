@@ -262,7 +262,7 @@ def decision(house, f, action, form, turn):
 
 
 def holdings(house):
-    return [p for p in db.province_details.find({"house": house["name"]}) if not p.get("is_sea")]
+    return [p for p in db.province_details.indexed(house=house["name"]) if not p.get("is_sea")]
 
 
 

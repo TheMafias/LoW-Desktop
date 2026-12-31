@@ -14,7 +14,7 @@ class Shipping:
     def __init__(self, places):
         self.places = places
         self.coast = naval.coastline()
-        self.busy = naval.busy(db.caravans.find())
+        self.busy = naval.reservations()
         self.ports = defaultdict(list)
         self.routes = {}
         self.aid = {r["_id"]:r["stores"] for r in db.aid_depots.find()

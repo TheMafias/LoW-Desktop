@@ -96,17 +96,20 @@ def prepare_claim(h, family, target, plan, turn):
 
 def run_council(turn, *, replies=False):
     if replies and not any(r.get("peace_by")
-                           for r in db.house_relations.find()):
+                           for r in db.house_relations.snapshot()):
         return []
     houses = {h["name"]: h for h in db.houses.find() if h.get("name")}
     if not any(is_rival(h) for h in houses.values()):
         return []
     graph = build_province_adjacency(simulation_map())
-    land = {p["id"]: p for p in db.province_details.find()
+    land = {p["id"]: dict(p,stockpiles=dict(p.get("stockpiles") or {})) for p in db.province_details.snapshot()
             if p.get("id") in graph and not p.get("is_sea")}
     contacts = circles(houses, land, graph)
     owners = {pid: p.get("house") for pid, p in land.items()}
-    estates = {a: [p for p in land.values() if p.get("house") == a] for a in houses}
+    estates = {a: [] for a in houses}
+    for p in land.values():
+        if p.get("house") in estates:
+            estates[p["house"]].append(p)
     active = sorted(a for a in houses if estates[a])
     rivals = [a for a in active if is_rival(houses[a])]
     players = set(houses) - {a for a in houses if is_rival(houses[a])}
@@ -127,7 +130,7 @@ def run_council(turn, *, replies=False):
             enemies[b].add(a)
 
     def house_gold(name):
-        return max(0, db.houses.find_one({"name":name}).get("treasury",0))
+        return max(0, db.houses.read(name=name).get("treasury",0))
 
     def announce(a, b, message, pid=None, category="diplomacy"):
         if not players.intersection((a, b)):
@@ -207,7 +210,7 @@ def run_council(turn, *, replies=False):
     temperatures = forecast(turn,weeks=52)
     plans, output = {}, {}
     accounts = budget(houses,estates,turn)
-    prior = {r["_id"]:r for r in db.strategies.find()}
+    prior = {r["_id"]:r for r in db.strategies.snapshot()}
     families = {f["_id"]:f for f in db.dynasties.find()}
     allies = {a:set() for a in active}
     dependencies = {a:Counter() for a in active}
@@ -658,6 +661,8 @@ def run_council(turn, *, replies=False):
             for pid, path in routes.items():
                 march_plan = None
                 b = owners[pid]
+                if b not in enemies[a] and (plan or b!=a):
+                    continue
                 target = intel.town(a,land[pid])
                 defenders = target.get("units") or {}
                 if target.get("siege") and not target.get("fogged") and (calls.get(pid) or {}).get("secure"):
@@ -665,7 +670,7 @@ def run_council(turn, *, replies=False):
                 if (a,pid) in paused and not (target.get("siege") and not target.get("fogged") and calls.get(pid)):
                     continue
                 if b in enemies[a]:
-                    if turn == treaty(a, b).get("since"):
+                    if turn == (db.house_relations.read(house=a,target_house=b) or {}).get("since"):
                         continue
                     value, good = loot(a,target)
                     weeks = supply_range.exposure(path,times)
@@ -763,7 +768,7 @@ def run_council(turn, *, replies=False):
             council_updates[hid] = plan
         else:
             db.strategies.insert_one({"_id":hid,**plan})
-    db.strategies.update_batch(council_updates)
+    db.strategies.update_batch(council_updates, take_ownership=True)
     return events
 
 
@@ -810,7 +815,7 @@ def plan_settlement(place, seat, enemies, issue, catalog, units, temperatures, p
         if goal=="Lead maritime trade" and not enemies:
             return
         reserves = report["targets"]
-        owner = db.houses.find_one({"name":place["house"]})
+        owner = db.houses.read(name=place["house"])
         budget = owner.get("treasury",0) - plan["budget"]["reserve"]
         surplus = {g:n-report.get("use",{}).get(g,0) for g,n in report.get("production",{}).items()}
         kind = naval.affordable_merchant(stock,reserves,budget,surplus) if merchant else "war"

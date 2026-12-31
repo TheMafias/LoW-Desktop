@@ -31,7 +31,7 @@ def assessment(realm, war):
 
 class Assessment:
     def __init__(self, realm, war, own, foes):
-        from game.world import build_province_adjacency, simulation_map
+        from game.world import simulation_graph
         from game.combat import strength
         from helpers.units_helper import load_all_units
         caller = war["house"]
@@ -39,9 +39,9 @@ class Assessment:
         traits = plans[caller].get("traits", {})
         views = plans[caller].get("views", {})
         places = {p["id"]:p for p in realm.towns}
-        graph = build_province_adjacency(simulation_map())
+        graph = simulation_graph()
         goals = {i for i,p in places.items() if p.get("house") in foes}
-        times = front_power.distances(places, graph, goals)
+        times = front_power.realm_distances(realm, places, graph, goals)
         troops = front_power.reinforcement_scores(realm, realm.active, war)
         self.potential, self.expected, self.actual = {}, {}, {}
         for h in realm.active:
@@ -50,38 +50,42 @@ class Assessment:
                 economic=max(0,h.get("treasury",0)-150), food=0, naval=0, logistics=0, strategic=0)
             self.actual[name] = Counter()
         units = load_all_units()
-        for move in db.unit_movements.find({"status":"moving"}):
+        for move in db.unit_movements.indexed(status="moving"):
             owner = move["owner_house"]
             if owner in own and move.get("attack") and move.get("target_house") in foes:
                 eta = (move.get("voyage") or {}).get("weeks",times.get(move.get("current_province_id")))
                 if eta is not None:
                     force = {move["unit_id"]:move["count"]}
                     self.actual[owner]["military"] += strength(force,{},units)*front_power.arrival(eta)
+        ports = vars(realm).setdefault("_port_tiers", {})
+        participants = set(own) | set(foes)
         for pid,p in places.items():
             name = p.get("house")
             for force in p.get("foreign_units", []):
                 owner = force["owner_house"]
-                if owner in own and name in own+foes and times.get(pid,99)<=4:
+                if owner in own and name in participants and times.get(pid,99)<=4:
                     self.actual[owner]["military"] += strength({force["unit_id"]:force["count"]},{},units)
             if name not in plans or p.get("occupation") or p.get("siege"):
                 continue
             cap = self.potential[name]
             report = plans[name].get("assessment",{}).get("towns",{}).get(pid,{})
             food = max(0,(p.get("stockpiles") or {}).get("Food",0)-report.get("targets",{}).get("Food",0))
-            port = naval.tier(p)
+            if pid not in ports:
+                ports[pid] = naval.tier(p)
+            port = ports[pid]
             ships = sum((p.get("fleet") or {}).values()) if port else 0
             reach = front_power.arrival(times.get(pid,999)) if pid in times else 0
             cap["food"] += food * max(reach, .5 if ships else 0)
             cap["naval"] += ships
             cap["logistics"] += reach + port * min(1,ships/3)
             cap["strategic"] += int(any(i in goals for i in graph.get(pid,())))
-        group = conflicts.group(war) or {}
+        group = (db.war_sides.read(_id=war["conflict"]) or {}) if war.get("conflict") else {}
         joined = group.get("joined",{})
         def recent(row, date):
             return date > realm.turn-84 and date >= max(war["since"],
                 joined.get(row["donor"],war["since"]),joined.get(row["recipient"],war["since"]))
 
-        for trip in db.aid_deliveries.find():
+        for trip in db.aid_deliveries.snapshot():
             donor = trip["donor"]
             if donor in own and donor in self.actual and trip["recipient"] in own:
                 history = trip.get("history") or [dict(turn=trip["turn"],food=trip["cargo"].get("Food",0))]
@@ -91,7 +95,7 @@ class Assessment:
                         actual["food"] += delivery["food"]
                         actual["logistics"] += 1
                         actual["naval"] = max(actual["naval"],delivery.get("ships",0))
-        for row in db.war_grants.find():
+        for row in db.war_grants.snapshot():
             donor = row["donor"]
             if donor in own and donor in self.actual and row["recipient"] in own:
                 self.actual[donor]["economic"] += sum(g["amount"] for g in row["grants"]
@@ -132,7 +136,7 @@ class Assessment:
             food=threat*.6*horizon, naval=fleet*1.2 if borders else max(3,fleet*1.2),
             logistics=(2+threat/1000)*horizon, strategic=max(2,borders+1))
         self.scores = {n:priority(self.required,self.available,values)
-                       for n,values in self.expected.items() if n not in own+foes}
+                       for n,values in self.expected.items() if n not in participants}
 
     def rank(self, candidates):
         return sorted(candidates,key=lambda h:(-self.scores.get(h["name"],0),-h.get("allegiance",0)))

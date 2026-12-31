@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+from game.version import VERSION
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "LoW"
@@ -105,7 +106,7 @@ def show_game(webview, make_server, interface):
         if webview is None:
             logging.info("Starting local game in Edge app mode")
             return edge_window(app,url)
-        window = webview.create_window("Lords of War — Campaigns", url,
+        window = webview.create_window(f"Lords of War v{VERSION} — Campaigns", url,
                                       width=1320, height=860, min_size=(890, 600))
         app.config["EXIT_GAME"] = lambda: threading.Timer(0.15, window.destroy).start()
 

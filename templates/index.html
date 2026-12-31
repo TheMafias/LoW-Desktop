@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Lords of War{% if config.WINDOW_MARKER %} · {{ config.WINDOW_MARKER }}{% endif %}</title>
-{% if config.WINDOW_MARKER %}<script>setTimeout(() => { document.title = "Lords of War" }, 3000)</script>{% endif %}
+<title>Lords of War v{{ config.GAME_VERSION }}{% if config.WINDOW_MARKER %} · {{ config.WINDOW_MARKER }}{% endif %}</title>
+{% if config.WINDOW_MARKER %}<script>setTimeout(() => { document.title = "Lords of War v{{ config.GAME_VERSION }}" }, 3000)</script>{% endif %}
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/menu.css">
 <script>sessionStorage.removeItem("low.running")</script>
@@ -19,7 +19,7 @@
 <path d="m60 18 6 10-6 7-6-7z" fill="currentColor"/>
 </svg>
 <h1>Lords <i>of</i> War</h1>
-<div class="ornament">◆</div>
+<div class="ornament">v{{ config.GAME_VERSION }}</div>
 {% if config.IMPORT_FAILED %}<p role="alert">Original world could not be imported. Its file is unchanged.</p>{% endif %}
 {% for message in get_flashed_messages() %}<p role="alert">{{ message }}</p>{% endfor %}
 <nav>
